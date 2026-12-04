@@ -878,8 +878,8 @@ function openTrips({ to } = {}) {
   renderTrips();
 }
 $('trips-close').onclick = closeFood;
-tripsFrom.onchange = renderTrips;
-tripsTo.onchange = () => { localStorage.setItem('kp.tripTo', tripsTo.value); renderTrips(); };
+tripsFrom.onchange = () => renderTrips({ chosen: true });
+tripsTo.onchange = () => { localStorage.setItem('kp.tripTo', tripsTo.value); renderTrips({ chosen: true }); };
 setInterval(() => { if (!$('trips').hidden && !document.hidden) renderTrips(); }, 30000);
 
 // Пешком в минутах между двумя точками одной карты (или по прямой ×1,3, если карты нет).
@@ -913,7 +913,7 @@ async function tripEnds(value, dir) {
 }
 
 let tripsSeq = 0;
-async function renderTrips() {
+async function renderTrips({ chosen = false } = {}) {
   const seq = ++tripsSeq;
   const list = $('trips-list');
   const t = state.transit;
@@ -925,8 +925,20 @@ async function renderTrips() {
   // Одна и та же станция с обеих сторон — ехать не нужно.
   const same = Object.keys(a.ends).filter((k) => k in b.ends);
   if (same.length && a.point && b.point && graphFor(a.point) === graphFor(b.point)) {
-    list.innerHTML = `<li class="empty">Сюда ближе пешком: ~${walkMin(a.point, b.point)} мин.</li>`;
-    $('trips-note').innerHTML = '';
+    // Ехать не нужно: показываем пеший маршрут (а у станции La Canyada — ещё и поезда).
+    const to = tripsTo.value.startsWith('s') ? t.stations[+tripsTo.value.slice(1)] : null;
+    const dest = to ? { lat: to.lat, lon: to.lon, label: to.name } : tripsTo.value === 'home' ? state.places.home : tripsTo.value === 'beach' ? BEACH : null;
+    const go = () => {
+      if (tripsFrom.value !== "here") { state.manualStart = a.point; renderStartBtn(); }
+      if (dest) setDest(dest);
+    };
+    list.innerHTML = '';
+    const li = document.createElement('li');
+    li.innerHTML = `<span class="fn">🚶 Пешком ~${walkMin(a.point, b.point)} мин</span><span class="fd">показать маршрут${to?.name === 'La Canyada' ? ' и поезда' : ''} →</span>`;
+    li.onclick = go;
+    list.appendChild(li);
+    $('trips-note').innerHTML = 'Сюда ближе пешком — ехать не нужно.';
+    if (chosen) go();
     return;
   }
   const opts = transitPlan(t, { from: now, access: a.ends, egress: b.ends, count: 4, hours: 5 });
