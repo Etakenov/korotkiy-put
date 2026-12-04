@@ -29,7 +29,7 @@ export function busDepartures(bus, from, { hours = 4, override = null } = {}) {
       for (const hm of tr.times) {
         const [h, m] = hm.split(':').map(Number);
         const t = new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m);
-        if (t >= from && t.getTime() <= end) out.push({ time: t, line: tr.line, net: tr.net, to: tr.to, stop: tr.stop });
+        if (t >= from && t.getTime() <= end) out.push({ time: t, line: tr.line, net: tr.net, to: tr.to, stop: tr.stop, trip: tr });
       }
     }
   }

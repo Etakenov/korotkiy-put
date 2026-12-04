@@ -168,3 +168,8 @@ body.navigating .engine { display: none; }
 .poi-bus.unknown span { background: #f1f5f9; border-color: #94a3b8; }
 .poi-bus.unknown .bus-tag { background: #64748b; }
 .bus-stop.unknown { background: #f1f5f9; }
+
+.bus-home { margin-top: 12px; padding-top: 10px; border-top: 2px dashed #e5e7eb; }
+.bus-home-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; }
+.bus-home .win .fs { color: var(--ok); font-weight: 600; }
+.bus-home .lose { opacity: .65; }

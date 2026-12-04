@@ -13,7 +13,7 @@ import { busDepartures, nextAfter, dayType, DAY_LABEL } from './bus.js';
 import { createMapView, STYLE } from './mapview.js';
 import { setupOffline } from './offline.js';
 import { ghRoutes, ghAvailable } from './ghrouter.js';
-import { busToMetro } from './tometro.js';
+import { busToMetro, metroToHome } from './tometro.js';
 
 const $ = (id) => document.getElementById(id);
 const WALK_M_PER_MIN = 80; // ~4.8 км/ч
@@ -779,9 +779,12 @@ function renderQuick() {
   }
   if (state.food) add('🍽 Рестораны', openFood);
   if (state.bus) add('🚌 Автобус', openBus);
-  if (state.places.groups.some((g) => PRODUCE.includes(g.key) && g.items.length)) add('🛒 Продукты', openShops);
+  for (const [key, set] of Object.entries(SHOP_SETS)) {
+    if (state.places.groups.some((g) => set.kinds.includes(g.key) && g.items.length)) add(set.button, () => openShops(key));
+  }
+  const inSets = Object.values(SHOP_SETS).flatMap((x) => x.kinds);
   for (const g of state.places.groups) {
-    if (!g.items.length || PRODUCE.includes(g.key)) continue;
+    if (!g.items.length || inSets.includes(g.key)) continue;
     add(g.label, () => goNearest(g));
   }
 }
@@ -854,26 +857,79 @@ function renderBus() {
     const n = nextAfter(bus, now, { override: busOverride });
     list.innerHTML = `<li class="empty">В ближайшие 4 часа автобусов нет.${n ? ` Следующий: ${n.line} в ${hhmm(n.time)}${n.time.getDate() !== now.getDate() ? ' (завтра)' : ''}.` : ''}</li>`;
   }
+  renderBusHome(now);
   $('bus-note').innerHTML =
     `Плановое расписание (${bus.sources.map((s) => `<a href="${s.url}" target="_blank" rel="noopener">${escapeHtml(s.label)}</a>`).join('; ')}). ` +
     'Опоздания не видны. Местные праздники Патерны могут быть не учтены — тогда выберите день вручную. В августе 3B, 2B и 2C не ходят.';
 }
 setInterval(() => { if (!$('bus').hidden && !document.hidden) renderBus(); }, 30000);
 
+// От метро La Canyada домой: 3B (будни) / 4 (выходные) от поликлиники на Carrer 29.
+let homeWalk = null; // { key, metroHome, stopHome } — метры, считаются один раз для текущего дома
+let busHomeIn = 0; // буду на станции через N минут
+function routeLen(a, b) {
+  try { return findRoutes(state.graph, a, b, { blocked: blocks.set, k: 1 })[0].length; } catch { return haversine(a, b) * 1.3; }
+}
+function renderBusHome(now) {
+  const box = $('bus-home');
+  const cfg = state.bus?.toMetro?.back;
+  const home = state.places.home;
+  const m = state.metro?.station;
+  const stop = cfg && state.bus.stops.find((s) => s.id === cfg.stop);
+  if (!cfg || !home || !m || !stop || !state.graph) { box.innerHTML = ''; return; }
+  const key = `${home.lat},${home.lon}|${blocks.list().length}`;
+  if (homeWalk?.key !== key) {
+    homeWalk = { key, metroHome: routeLen([m.lat, m.lon], [home.lat, home.lon]), stopHome: routeLen([stop.lat, stop.lon], [home.lat, home.lon]) };
+  }
+  const min = (x) => Math.ceil(x / WALK_M_PER_MIN);
+  const from = new Date(now.getTime() + busHomeIn * 60e3);
+  const walkToStopMin = min(state.bus.toMetro.walkM);
+  const opts = metroToHome(state.bus, {
+    from, walkToStopMin, walkStopHomeMin: min(homeWalk.stopHome), walkMetroHomeMin: min(homeWalk.metroHome), override: busOverride, busBufferMin: BUS_BUFFER_MIN,
+  });
+  const rows = opts.map((o) => {
+    const g = o.gainMin > 0 ? `дома на ${o.gainMin} мин раньше, чем пешком` : o.gainMin === 0 ? 'дома тогда же, что и пешком' : `пешком дома на ${-o.gainMin} мин раньше`;
+    const wait = o.waitMin <= 0 ? 'идите к остановке сразу' : `от станции выйти в ${hhmm(o.leave)}`;
+    return `<li class="${o.gainMin > 0 ? 'win' : 'lose'}"><span class="fn"><span class="bus-time">${o.est ? '~' : ''}${hhmm(o.bus)}</span> <span class="bus-line pb">${escapeHtml(o.line)}</span> у поликлиники</span>` +
+      `<span class="fd">дома ~${hhmm(o.homeAt)}</span><span class="fs">${wait} · ${g}</span></li>`;
+  }).join('');
+  box.innerHTML =
+    `<div class="bus-home-head"><b>🚇 → 🏠 От метро La Canyada домой</b>` +
+    `<select id="bus-home-in" aria-label="Когда буду на станции">${[0, 10, 20, 30, 45, 60].map((n) => `<option value="${n}"${n === busHomeIn ? ' selected' : ''}>${n ? `на станции через ${n} мин` : 'я на станции сейчас'}</option>`).join('')}</select></div>` +
+    `<div class="metro-note">Пешком от станции до дома ~${min(homeWalk.metroHome)} мин — были бы дома в ${hhmm(new Date(from.getTime() + min(homeWalk.metroHome) * 60e3))}.</div>` +
+    (rows ? `<ol class="food-list bus-list">${rows}</ol>` : '<div class="metro-note">В ближайшие часы автобусов нет — идите пешком.</div>') +
+    `<div class="metro-note">Остановка <b>Carrer 29 – Ambulatori</b> у поликлиники, ~${walkToStopMin} мин от станции, автобус в сторону la Canyada. ` +
+    `Выходить на <b>${escapeHtml(stop.name)}</b> (${escapeHtml(stop.side)}), до дома ~${min(homeWalk.stopHome)} мин.` +
+    `${opts.some((o) => o.est) ? ' «~» — время у поликлиники для линии 4 посчитано от соседней остановки в расписании.' : ''}</div>`;
+  $('bus-home-in').onchange = (e) => { busHomeIn = +e.target.value; renderBus(); };
+}
+
 // --- продукты: Consum, Mercadona, овощные и другие магазины в одном списке ---------------
 
+// Аптеки и Estanco — тоже одной кнопкой, чтобы в меню было место.
 const PRODUCE = ['consum', 'mercadona', 'greengrocer', 'shop'];
-const PRODUCE_LABEL = { consum: 'Consum', mercadona: 'Mercadona', greengrocer: 'Овощи и фрукты', shop: 'Другие (Lidl, Aldi, Dia…)' };
+const KIND_LABEL = {
+  consum: 'Consum', mercadona: 'Mercadona', greengrocer: 'Овощи и фрукты', shop: 'Другие (Lidl, Aldi, Dia…)',
+  pharmacy: 'Аптека', estanco: 'Estanco (табак, марки, лотерея)',
+};
+const SHOP_SETS = {
+  produce: { button: '🛒 Продукты', title: '🛒 Продукты', all: 'Все продуктовые', kinds: PRODUCE },
+  daily: { button: '💊 Аптека · Estanco', title: '💊 Аптеки и 🚬 Estanco', all: 'Аптеки и Estanco', kinds: ['pharmacy', 'estanco'] },
+};
+let shopSet = 'produce';
 const shopKind = $('shops-kind');
-shopKind.innerHTML =
-  '<option value="all">Все продуктовые</option>' + PRODUCE.map((k) => `<option value="${k}">${PRODUCE_LABEL[k]}</option>`).join('');
-shopKind.value = localStorage.getItem('kp.shops') || 'all';
 shopKind.onchange = () => {
-  localStorage.setItem('kp.shops', shopKind.value);
+  localStorage.setItem('kp.shops.' + shopSet, shopKind.value);
   renderShops();
 };
 
-function openShops() {
+function openShops(key = 'produce') {
+  shopSet = key;
+  const set = SHOP_SETS[key];
+  $('shops-title').textContent = set.title;
+  shopKind.innerHTML = `<option value="all">${set.all}</option>` + set.kinds.map((k) => `<option value="${k}">${KIND_LABEL[k]}</option>`).join('');
+  const saved = localStorage.getItem('kp.shops.' + key);
+  shopKind.value = saved && (saved === 'all' || set.kinds.includes(saved)) ? saved : 'all';
   document.body.classList.add('food-open');
   $('food').hidden = true;
   $('shops').hidden = false;
@@ -884,7 +940,7 @@ $('shops-close').onclick = closeFood;
 
 function renderShops() {
   const now = madridNow();
-  const kinds = shopKind.value === 'all' ? PRODUCE : [shopKind.value];
+  const kinds = shopKind.value === 'all' ? SHOP_SETS[shopSet].kinds : [shopKind.value];
   const rows = state.places.groups
     .filter((g) => kinds.includes(g.key))
     .flatMap((g) => g.items.map((it) => ({ it, kind: g.key, d: walkingDistance(it) })))
@@ -897,7 +953,7 @@ function renderShops() {
     const li = document.createElement('li');
     li.innerHTML =
       `<span class="fn">${escapeHtml(name)}</span><span class="fd">${d ? `${d.exact ? '' : '~'}${fmtM(d.m)} · ${fmtMin(d.m).replace('~', '')}` : ''}</span>` +
-      `<span class="fs">${escapeHtml(PRODUCE_LABEL[kind].replace(/ \(.*/, ''))}${addr.length ? ' · ' + escapeHtml(addr.join(',').trim()) : ''}</span>` +
+      `<span class="fs">${escapeHtml(KIND_LABEL[kind].replace(/ \(.*/, ''))}${addr.length ? ' · ' + escapeHtml(addr.join(',').trim()) : ''}</span>` +
       `<span class="fh ${h ? h.cls : 'unk'}">${escapeHtml(h ? h.text : 'часы неизвестны')}</span>`;
     li.onclick = () => {
       closeFood();
@@ -905,7 +961,7 @@ function renderShops() {
     };
     list.appendChild(li);
   }
-  if (!rows.length) list.innerHTML = '<li class="empty">Нет таких магазинов в районе</li>';
+  if (!rows.length) list.innerHTML = '<li class="empty">Ничего такого в районе не нашлось</li>';
 }
 
 // Из всех мест группы выбираем то, до которого короче всего идти по улицам.
