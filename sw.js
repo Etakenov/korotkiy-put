@@ -1,7 +1,7 @@
 // Работа без интернета. Страница, данные и карта района хранятся в телефоне.
 // Свои файлы — сначала сеть (чтобы приходили обновления), без сети — из кэша.
 // Тайлы, шрифты, значки карты и библиотека MapLibre не меняются по одному адресу — сначала кэш.
-const APP = 'kp-app-v2';
+const APP = 'kp-app-v3';
 const MAP = 'kp-map-v1';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest', 'icon.svg',
@@ -48,7 +48,8 @@ async function cacheFirst(req, name) {
 
 async function networkFirst(req, name, ignoreSearch = false) {
   try {
-    const res = await fetchWithTimeout(req, 4000);
+    // no-cache: всегда сверяться с сервером (иначе браузер до 10 минут отдаёт старую версию данных)
+    const res = await fetchWithTimeout(new Request(req, { cache: 'no-cache' }), 4000);
     if (res.ok) (await caches.open(name)).put(req, res.clone());
     return res;
   } catch (err) {

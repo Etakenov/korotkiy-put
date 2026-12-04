@@ -158,3 +158,6 @@ body.navigating .engine { display: none; }
 .bus-list li > span { display: block; text-align: left; }
 .bus-list li .fd { font-weight: 600; margin-top: 2px; text-align: left; }
 .bus-list li .fh { display: none; }
+.poi-bus.unknown span { background: #f1f5f9; border-color: #94a3b8; }
+.poi-bus.unknown .bus-tag { background: #64748b; }
+.bus-stop.unknown { background: #f1f5f9; }

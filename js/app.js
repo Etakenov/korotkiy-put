@@ -697,9 +697,10 @@ function drawPlaces() {
   // Остановки автобуса: подпись — куда отсюда уезжают (важно: две остановки по разные стороны улицы).
   for (const st of state.bus?.stops || []) {
     items.push({
-      lat: st.lat, lon: st.lon, className: 'poi poi-bus',
-      html: `<span>🚌</span><b class="bus-tag">→ ${escapeHtml(st.id === '205' ? 'Paterna · València' : 'Parc Tecnològic')}</b>`,
-      tooltip: `${st.name} (№${st.ref}), ${st.side}. ${st.note}`,
+      lat: st.lat, lon: st.lon,
+      className: `poi poi-bus${st.unknown ? ' unknown' : ''}`,
+      html: `<span>🚌</span><b class="bus-tag">${escapeHtml(st.tag || '')}${st.unknown ? ' ?' : ''}</b>`,
+      tooltip: `${st.name}${st.ref ? ` (№${st.ref})` : ""}, ${st.side}. ${st.note}`,
       onClick: () => {
         if (state.blocking || state.armStart) return;
         openBus();
@@ -786,7 +787,7 @@ function renderBus() {
   $('bus-stops').innerHTML = bus.stops
     .map((s) => {
       const w = walk[s.id];
-      return `<div class="bus-stop"><b>🚏 ${escapeHtml(s.name)}</b> <small>№${s.ref}${w ? ' · ' + fmtM(w.m) : ''}</small>` +
+      return `<div class="bus-stop${s.unknown ? ' unknown' : ''}"><b>🚏 ${escapeHtml(s.name)}</b> <small>${s.ref ? '№' + s.ref : ''}${w ? ' · ' + fmtM(w.m) : ''}</small>` +
         `<div>${escapeHtml(s.side)} → <b>${escapeHtml(s.goes)}</b></div><div class="bus-stop-note">${escapeHtml(s.note)}</div></div>`;
     })
     .join('');
