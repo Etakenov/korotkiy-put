@@ -50,10 +50,13 @@ export class Graph {
       size.push(n);
     }
     this.mainComp = size.indexOf(Math.max(...size, 0));
+    // В карте Валенсии два больших куска (центр и пляж) — к обоим можно привязываться.
+    const max = Math.max(...size, 0);
+    this.bigComps = new Set(size.map((n, i) => (i === this.mainComp || (n >= max * 0.1 && n >= 200) ? i : -1)).filter((i) => i >= 0));
   }
 
   inMain(edge) {
-    return this.comp.get(edge.u) === this.mainComp;
+    return this.bigComps.has(this.comp.get(edge.u));
   }
 
   // Простая сетка ~200 м для быстрого поиска ближайшего ребра.

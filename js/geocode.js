@@ -2,7 +2,7 @@
 // если пусто или ошибка — Nominatim (OpenStreetMap, названия мест).
 
 // Район поиска (south, west, north, east) — совпадает с картой + запас.
-export const AREA = [39.49, -0.53, 39.57, -0.43];
+export const AREA = [39.45, -0.53, 39.57, -0.31]; // Ла-Каньяда … Валенсия до моря
 
 const inArea = (lat, lon) => lat >= AREA[0] && lat <= AREA[2] && lon >= AREA[1] && lon <= AREA[3];
 

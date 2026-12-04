@@ -14,6 +14,7 @@ import { createMapView, STYLE } from './mapview.js';
 import { setupOffline } from './offline.js';
 import { ghRoutes, ghAvailable } from './ghrouter.js';
 import { busToMetro, metroToHome } from './tometro.js';
+import { plan as transitPlan } from './transit.js';
 
 const $ = (id) => document.getElementById(id);
 const WALK_M_PER_MIN = 80; // ~4.8 км/ч
@@ -98,15 +99,42 @@ async function checkGh() {
 }
 setInterval(() => { if (!document.hidden && !ghUp) checkGh(); }, 30000);
 
+// Две карты улиц: Ла-Каньяда (data/graph.json) и места в Валенсии (data/graph-valencia.json, грузится по требованию).
+const CANYADA_BOX = [39.500, -0.515, 39.560, -0.445];
+const VALENCIA_ZONES = [[39.458, -0.400, 39.487, -0.362], [39.458, -0.342, 39.482, -0.318]]; // центр, пляж
+const inBox = (p, b) => !!p && p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3];
+const inCanyada = (p) => inBox(p, CANYADA_BOX);
+const inValencia = (p) => VALENCIA_ZONES.some((z) => inBox(p, z));
+let vgraphLoading = null;
+function ensureValencia() {
+  if (state.vgraph) return Promise.resolve(state.vgraph);
+  vgraphLoading ||= fetch('data/graph-valencia.json')
+    .then((r) => r.json())
+    .then((j) => (state.vgraph = new Graph(j)))
+    .catch((e) => { vgraphLoading = null; throw e; });
+  return vgraphLoading;
+}
+function graphFor(p) {
+  return p && !inCanyada(p) && inValencia(p) && state.vgraph ? state.vgraph : state.graph;
+}
+function edgeById(id) {
+  for (const g of [state.graph, state.vgraph]) {
+    if (!g) continue;
+    g.byId ||= new Map(g.edges.map((e) => [e.id, e]));
+    if (g.byId.has(id)) return g.byId.get(id);
+  }
+  return null;
+}
+
 function blockedGeoms() {
-  if (!state.graph) return [];
-  const byId = new Map(state.graph.edges.map((e) => [e.id, e]));
-  return blocks.list().map((id) => byId.get(id)?.geom).filter(Boolean);
+  return blocks.list().map((id) => edgeById(id)?.geom).filter(Boolean);
 }
 
 async function routeBetween(from, to, k = 3) {
-  if (ghUp === null) await checkGh();
-  if (ghUp) {
+  const g = graphFor(from);
+  if (g !== graphFor(to)) throw new Error('FAR');
+  if (ghUp === null && g === state.graph) await checkGh();
+  if (ghUp && g === state.graph) {
     try {
       return { routes: await ghRoutes(from, to, { blockedGeoms: blockedGeoms(), k }), engine: 'gh' };
     } catch (e) {
@@ -114,7 +142,7 @@ async function routeBetween(from, to, k = 3) {
       ghUp = false; // сервер пропал — дальше встроенный, раз в 30 с проверяем снова
     }
   }
-  return { routes: findRoutes(state.graph, from, to, { blocked: blocks.set, k }), engine: 'local' };
+  return { routes: findRoutes(g, from, to, { blocked: blocks.set, k }), engine: 'local' };
 }
 
 let routeSeq = 0;
@@ -134,7 +162,13 @@ async function recompute({ keepView = false } = {}) {
     return;
   }
   try {
-    const { routes, engine } = await routeBetween(from, [state.dest.lat, state.dest.lon]);
+    const to = [state.dest.lat, state.dest.lon];
+    if (inValencia(from) || inValencia(to)) {
+      $('hint').textContent = 'Загружаю карту Валенсии…';
+      await ensureValencia().catch(() => {});
+      if (seq !== routeSeq) return;
+    }
+    const { routes, engine } = await routeBetween(from, to);
     if (seq !== routeSeq) return; // пока считали, пользователь выбрал другое
     state.routes = routes;
     state.engine = engine;
@@ -144,8 +178,10 @@ async function recompute({ keepView = false } = {}) {
     if (seq !== routeSeq) return;
     state.routes = [];
     $('hint').textContent =
-      e.message === 'OUT_OF_AREA'
-        ? 'Точка вне района карты (Ла-Каньяда) или дальше 150 м от улицы.'
+      e.message === 'FAR'
+        ? 'Пешком сюда далеко — откройте «🚇 Метро»: там поездка на метро и трамвае.'
+        : e.message === 'OUT_OF_AREA'
+        ? 'Точка вне карты (Ла-Каньяда, центр Валенсии, пляж) или дальше 150 м от улицы.'
         : 'Маршрут не найден — возможно, всё перекрыто блокировками.';
   }
   drawRoutes();
@@ -475,8 +511,7 @@ $('btn-start').onclick = () => {
 
 function drawBlocks() {
   if (!state.graph) return;
-  const byId = new Map(state.graph.edges.map((e) => [e.id, e]));
-  view.setBlocks(blocks.list().map((id) => byId.get(id)?.geom).filter(Boolean));
+  view.setBlocks(blockedGeoms());
   $('blocks-n').textContent = blocks.list().length;
   $('btn-blocks').hidden = blocks.list().length === 0;
 }
@@ -514,13 +549,14 @@ function toggleBlockAt(p) {
     return r && remainingAlong(r.coords, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]).dist < 4;
   };
   const unblockTap = (e) => onRoute.has(e.id) || blocks.has(e.id) || (!onRoute.size && midOnRoute(e));
-  let near = r ? state.graph.nearestEdge(p, unblockTap) : null;
-  if (!near || near.dist > BLOCK_TAP_M) near = state.graph.nearestEdge(p);
+  const g = graphFor(p);
+  let near = r ? g.nearestEdge(p, unblockTap) : null;
+  if (!near || near.dist > BLOCK_TAP_M) near = g.nearestEdge(p);
   if (!near || near.dist > BLOCK_TAP_M) {
     toast('Рядом нет улицы — коснитесь точнее');
     return;
   }
-  const e = state.graph.edges[near.edgeIndex];
+  const e = g.edges[near.edgeIndex];
   if (blocks.has(e.id)) {
     blocks.remove(e.id);
     toast('Блок снят');
@@ -648,7 +684,7 @@ function walkingDistance(place) {
   if (!walkCache.map.has(id)) {
     let d;
     try {
-      d = { m: findRoutes(state.graph, from, [place.lat, place.lon], { blocked: blocks.set, k: 1 })[0].length, exact: true };
+      d = { m: findRoutes(graphFor(from), from, [place.lat, place.lon], { blocked: blocks.set, k: 1 })[0].length, exact: true };
     } catch {
       d = { m: haversine(from, [place.lat, place.lon]) * 1.3, exact: false };
     }
@@ -669,6 +705,7 @@ function closeFood() {
   $('food').hidden = true;
   $('shops').hidden = true;
   $('bus').hidden = true;
+  $('trips').hidden = true;
   view.setMarkers('food', []);
   $('quick').querySelectorAll('button').forEach((x) => x.classList.remove('on'));
 }
@@ -741,6 +778,19 @@ function drawPlaces() {
       },
     });
   }
+  // Станции метро и остановки трамвая 4 в Валенсии.
+  for (const [i, st] of (state.transit?.stations || []).entries()) {
+    if (st.name === 'La Canyada') continue; // она уже есть среди мест
+    items.push({
+      lat: st.lat, lon: st.lon, className: `poi ${st.metro ? 'poi-metro' : 'poi-tram'}`,
+      html: `<span>${st.metro ? '🚇' : '🚊'}</span>`,
+      tooltip: `${st.name}${st.tram ? ' · трамвай 4' : ''}${st.metro ? ' · метро' : ''}`,
+      onClick: () => {
+        if (state.blocking || state.armStart) return;
+        openTrips({ to: 's' + i });
+      },
+    });
+  }
   if (state.places.home) put(state.places.home, '🏠', 'home'); // последним — поверх соседей
   view.setMarkers('places', items);
 }
@@ -779,15 +829,140 @@ function renderQuick() {
   }
   if (state.food) add('🍽 Рестораны', openFood);
   if (state.bus) add('🚌 Автобус', openBus);
+  if (state.transit) add('🚇 Метро', () => openTrips());
   for (const [key, set] of Object.entries(SHOP_SETS)) {
     if (state.places.groups.some((g) => set.kinds.includes(g.key) && g.items.length)) add(set.button, () => openShops(key));
   }
   const inSets = Object.values(SHOP_SETS).flatMap((x) => x.kinds);
   for (const g of state.places.groups) {
-    if (!g.items.length || inSets.includes(g.key)) continue;
+    if (!g.items.length || inSets.includes(g.key) || (g.key === 'metro' && state.transit)) continue;
     add(g.label, () => goNearest(g));
   }
 }
+
+// --- метро и трамвай: La Canyada ↔ Валенсия, трамвай 4, пляж ---------------------------
+
+const BEACH = { lat: 39.4737, lon: -0.3238, label: '🏖 Пляж Malva-rosa' };
+const BEACH_STOPS = ['Platja Malva-rosa', 'Platja les Arenes', 'Dr. Lluch'];
+const MY_STATIONS = ['La Canyada', 'Túria', 'Àngel Guimerà', 'Pl. Espanya', 'Colón'];
+const tripsFrom = $('trips-from');
+const tripsTo = $('trips-to');
+const stIdx = (name) => state.transit.stations.findIndex((s) => s.name === name);
+const stPoint = (i) => [state.transit.stations[i].lat, state.transit.stations[i].lon];
+const lineIcon = (l) => (['4', '6', '8', '10'].includes(l) ? '🚊' : '🚇');
+
+function fillTripSelects() {
+  const st = state.transit.stations;
+  const opt = (v, l) => `<option value="${v}">${escapeHtml(l)}</option>`;
+  const mine = MY_STATIONS.map(stIdx).filter((i) => i >= 0);
+  const tram = st.map((s, i) => [s, i]).filter(([s, i]) => s.tram && !mine.includes(i));
+  const group = (title, list) => `<optgroup label="${title}">${list}</optgroup>`;
+  const stations = group('Метро', mine.map((i) => opt('s' + i, '🚇 ' + st[i].name)).join('')) +
+    group('Трамвай 4', tram.map(([s, i]) => opt('s' + i, '🚊 ' + s.name)).join(''));
+  tripsFrom.innerHTML = opt('here', '📍 Отсюда (GPS или дом)') + (state.places.home ? opt('home', '🏠 Из дома') : '') + opt('beach', BEACH.label) + stations;
+  tripsTo.innerHTML = (state.places.home ? opt('home', '🏠 Домой') : '') + opt('beach', BEACH.label) + stations;
+}
+
+function openTrips({ to } = {}) {
+  if (!state.transit) return;
+  fillTripSelects();
+  const here = startPoint();
+  tripsFrom.value = 'here';
+  const saved = localStorage.getItem('kp.tripTo');
+  tripsTo.value = to || (here && !inCanyada(here) ? 'home' : saved) || 'beach';
+  if (!tripsTo.value) tripsTo.value = 'beach';
+  document.body.classList.add('food-open');
+  for (const id of ['food', 'shops', 'bus']) $(id).hidden = true;
+  $('trips').hidden = false;
+  $('sheet').scrollTop = 0;
+  renderTrips();
+}
+$('trips-close').onclick = closeFood;
+tripsFrom.onchange = renderTrips;
+tripsTo.onchange = () => { localStorage.setItem('kp.tripTo', tripsTo.value); renderTrips(); };
+setInterval(() => { if (!$('trips').hidden && !document.hidden) renderTrips(); }, 30000);
+
+// Пешком в минутах между двумя точками одной карты (или по прямой ×1,3, если карты нет).
+function walkMin(a, b) {
+  return Math.ceil(routeLen(a, b) / WALK_M_PER_MIN);
+}
+
+// Откуда/куда → { станция: минуты пешком }.
+async function tripEnds(value, dir) {
+  const st = state.transit.stations;
+  const canyada = stIdx('La Canyada');
+  if (value.startsWith('s')) return { ends: { [value.slice(1)]: 0 }, point: stPoint(+value.slice(1)) };
+  let p;
+  if (value === 'home') p = state.places.home && [state.places.home.lat, state.places.home.lon];
+  else if (value === 'beach') p = [BEACH.lat, BEACH.lon];
+  else p = startPoint();
+  if (!p) return { ends: {}, why: 'Нет вашего места: включите геолокацию или отметьте дом.' };
+  if (inCanyada(p)) {
+    const s = stPoint(canyada);
+    return { ends: { [canyada]: walkMin(dir === 'in' ? p : s, dir === 'in' ? s : p) }, point: p };
+  }
+  if (inValencia(p)) {
+    await ensureValencia().catch(() => {});
+    const near = st.map((s, i) => [i, haversine(p, [s.lat, s.lon])]).filter(([, d]) => d < 1500).sort((a, b) => a[1] - b[1]).slice(0, 4);
+    if (value === 'beach') for (const n of BEACH_STOPS) { const i = stIdx(n); if (!near.some(([j]) => j === i)) near.push([i, 0]); }
+    const ends = {};
+    for (const [i] of near) ends[i] = walkMin(dir === 'in' ? p : stPoint(i), dir === 'in' ? stPoint(i) : p);
+    return Object.keys(ends).length ? { ends, point: p } : { ends: {}, why: 'Станций рядом нет.' };
+  }
+  return { ends: {}, why: 'Вы далеко от станций из списка — выберите в «Откуда» станцию, с которой поедете.' };
+}
+
+let tripsSeq = 0;
+async function renderTrips() {
+  const seq = ++tripsSeq;
+  const list = $('trips-list');
+  const t = state.transit;
+  const now = madridNow();
+  const [a, b] = await Promise.all([tripEnds(tripsFrom.value, 'in'), tripEnds(tripsTo.value, 'out')]);
+  if (seq !== tripsSeq) return;
+  const why = a.why || b.why;
+  if (why) { list.innerHTML = `<li class="empty">${escapeHtml(why)}</li>`; $('trips-note').innerHTML = ''; return; }
+  // Одна и та же станция с обеих сторон — ехать не нужно.
+  const same = Object.keys(a.ends).filter((k) => k in b.ends);
+  if (same.length && a.point && b.point && graphFor(a.point) === graphFor(b.point)) {
+    list.innerHTML = `<li class="empty">Сюда ближе пешком: ~${walkMin(a.point, b.point)} мин.</li>`;
+    $('trips-note').innerHTML = '';
+    return;
+  }
+  const opts = transitPlan(t, { from: now, access: a.ends, egress: b.ends, count: 4, hours: 5 });
+  const name = (i) => escapeHtml(t.stations[i].name);
+  const dur = (ms) => { const m = Math.round(ms / 60e3); return m >= 60 ? `${Math.floor(m / 60)} ч ${m % 60} мин` : `${m} мин`; };
+  list.innerHTML = '';
+  for (const j of opts) {
+    const leaveIn = Math.round((j.leave - now) / 60e3);
+    const cls = leaveIn < 0 ? 'late' : leaveIn <= 5 ? 'soon' : '';
+    const when = leaveIn < 0 ? 'уже не успеть без спешки' : leaveIn === 0 ? 'выходите сейчас' : `через ${leaveIn} мин`;
+    const steps = [];
+    if (j.walkIn) steps.push(`🚶 ${j.walkIn} мин до ${name(j.legs[0].from)}`);
+    j.legs.forEach((l, k) => {
+      if (k) steps.push(`↪ пересадка ${Math.round((l.dep - j.legs[k - 1].arr) / 60e3)} мин`);
+      steps.push(`${lineIcon(l.line)} <b class="tl tl-${escapeHtml(l.line)}">${escapeHtml(l.line)}</b> ${hhmm(l.dep)} ${name(l.from)} → ${name(l.to)} ${hhmm(l.arr)} <small>(на ${escapeHtml(l.headsign)})</small>`);
+    });
+    if (j.walkOut) steps.push(`🚶 ${j.walkOut} мин${tripsTo.value === 'home' ? ' до дома' : tripsTo.value === 'beach' ? ' до пляжа' : ''}`);
+    const li = document.createElement('li');
+    li.className = cls;
+    li.innerHTML =
+      `<span class="fn">выйти в <b>${hhmm(j.leave)}</b> <small>${when}</small></span>` +
+      `<span class="fd">на месте ${hhmm(j.arrive)} · ${dur(j.arrive - j.leave)}</span>` +
+      `<span class="trip-steps">${steps.map((x) => `<span>${x}</span>`).join('')}</span>`;
+    li.onclick = () => {
+      const s = t.stations[j.legs[0].from];
+      if (j.walkIn) setDest({ lat: s.lat, lon: s.lon, label: `${s.name} (${j.legs[0].line} в ${hhmm(j.legs[0].dep)})` });
+    };
+    list.appendChild(li);
+  }
+  if (!opts.length) list.innerHTML = '<li class="empty">В ближайшие 5 часов поездов нет.</li>';
+  const built = t.built ? new Date(t.built).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }) : '?';
+  $('trips-note').innerHTML =
+    `Плановое расписание FGV (Metrovalencia) от ${built}, ${TRANSFER_TEXT}. Нажмите на вариант — покажу путь пешком до станции. ` +
+    'Опоздания не видны — <a href="https://www.metrovalencia.es" target="_blank" rel="noopener">metrovalencia.es</a>';
+}
+const TRANSFER_TEXT = 'на пересадку внутри станции закладываю 3 мин';
 
 // --- автобусы у дома: Paternabus и Metrobús ----------------------------------------------
 
@@ -868,7 +1043,7 @@ setInterval(() => { if (!$('bus').hidden && !document.hidden) renderBus(); }, 30
 let homeWalk = null; // { key, metroHome, stopHome } — метры, считаются один раз для текущего дома
 let busHomeIn = 0; // буду на станции через N минут
 function routeLen(a, b) {
-  try { return findRoutes(state.graph, a, b, { blocked: blocks.set, k: 1 })[0].length; } catch { return haversine(a, b) * 1.3; }
+  try { return findRoutes(graphFor(a), a, b, { blocked: blocks.set, k: 1 })[0].length; } catch { return haversine(a, b) * 1.3; }
 }
 function renderBusHome(now) {
   const box = $('bus-home');
@@ -1006,6 +1181,7 @@ function goNearest(group) {
       state.metro = await fetch('data/metro.json').then((r) => r.json()).catch(() => null);
       state.food = await fetch('data/food.json').then((r) => r.json()).catch(() => null);
       state.bus = await fetch('data/bus.json').then((r) => r.json()).catch(() => null);
+      state.transit = await fetch('data/transit.json').then((r) => r.json()).catch(() => null);
       renderQuick();
       drawPlaces();
       renderStartBtn();

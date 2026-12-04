@@ -59,6 +59,15 @@
       <div id="bus-home" class="bus-home"></div>
       <div id="bus-note" class="metro-note"></div>
     </div>
+    <div id="trips" class="food" hidden>
+      <div class="food-head"><b>🚇 Метро и трамвай</b><button id="trips-close" class="icon" aria-label="Закрыть">×</button></div>
+      <div class="food-filters trips-filters">
+        <label>Откуда <select id="trips-from" aria-label="Откуда"></select></label>
+        <label>Куда <select id="trips-to" aria-label="Куда"></select></label>
+      </div>
+      <ol id="trips-list" class="food-list trips-list"></ol>
+      <div id="trips-note" class="metro-note"></div>
+    </div>
     <div id="hint" class="hint">Найдите адрес или коснитесь карты, чтобы выбрать финиш</div>
     <div id="metro" class="metro" hidden>
       <div class="metro-head">

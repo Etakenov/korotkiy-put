@@ -2,11 +2,14 @@
 // Скачивание идёт через sw.js: всё, что прошло через него, остаётся в кэше.
 
 const BBOX = { s: 39.49, w: -0.53, n: 39.57, e: -0.43 }; // район с запасом
+// Места в Валенсии: центр (Túria … Colón) и пляж — их карта и улицы тоже сохраняются.
+const EXTRA = [{ s: 39.455, w: -0.405, n: 39.49, e: -0.358 }, { s: 39.455, w: -0.345, n: 39.485, e: -0.315 }];
+const DATA = ['data/graph-valencia.json'];
 const MAX_Z = 14; // глубже у OpenFreeMap тайлов нет — карта растягивает z14
 const FONTS = ['Noto Sans Regular', 'Noto Sans Italic', 'Noto Sans Bold'];
 const RANGES = ['0-255', '256-511', '8192-8447'];
 const SPRITE = 'https://tiles.openfreemap.org/sprites/ofm_f384/ofm';
-const VERSION = 1; // поменять, если список выше изменится
+const VERSION = 2; // поменять, если список выше изменится
 
 const lon2x = (lon, z) => Math.floor(((lon + 180) / 360) * 2 ** z);
 const lat2y = (lat, z) => {
@@ -43,6 +46,8 @@ export async function setupOffline({ styleUrl, onDone } = {}) {
   const urls = [
     styleUrl,
     ...tileList(tj.tiles[0]),
+    ...EXTRA.flatMap((b) => tileList(tj.tiles[0], MAX_Z, b).filter((u) => /\/1[2-4]\//.test(u))),
+    ...DATA,
     ...tileList('https://tiles.openfreemap.org/natural_earth/ne2sr/{z}/{x}/{y}.png', 6),
     ...FONTS.flatMap((f) => RANGES.map((r) => `https://tiles.openfreemap.org/fonts/${encodeURIComponent(f)}/${r}.pbf`)),
     ...['.json', '.png', '@2x.json', '@2x.png'].map((s) => SPRITE + s),
