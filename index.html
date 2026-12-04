@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <title>Короткий путь</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@6.21.0/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div id="map"></div>
+
+  <header class="top">
+    <div class="search">
+      <input id="q" type="text" placeholder="Куда? Адрес или место" autocomplete="off" enterkeyhint="search">
+      <button id="q-clear" class="icon" aria-label="Очистить" hidden>×</button>
+    </div>
+    <ul id="suggest" class="suggest" hidden></ul>
+    <div id="quick" class="quick"></div>
+    <div id="banner" class="banner" hidden>
+      <div id="nb-arrow" class="nb-arrow"></div>
+      <div class="nb-body">
+        <div id="nb-dist" class="nb-dist"></div>
+        <div id="nb-text" class="nb-text"></div>
+      </div>
+    </div>
+  </header>
+
+  <div class="fabs">
+    <button id="btn-locate" class="fab" title="Где я">◎</button>
+    <button id="btn-layer" class="fab" title="Спутник / схема">🛰</button>
+  </div>
+
+  <section class="sheet" id="sheet">
+    <div id="food" class="food" hidden>
+      <div class="food-head"><b>🍽 Рестораны и кафе</b><button id="food-close" class="icon" aria-label="Закрыть">×</button></div>
+      <div class="food-filters">
+        <select id="food-cuisine" aria-label="Кухня"></select>
+        <select id="food-when" aria-label="Когда"></select>
+      </div>
+      <ol id="food-list" class="food-list"></ol>
+      <div id="food-note" class="metro-note"></div>
+    </div>
+    <div id="hint" class="hint">Найдите адрес или коснитесь карты, чтобы выбрать финиш</div>
+    <div id="metro" class="metro" hidden>
+      <div class="metro-head">
+        <span>🚇 Поезда La Canyada</span>
+        <span class="metro-dirs">
+          <button data-dir="valencia">→ València</button><button data-dir="lliria">→ Llíria</button>
+        </span>
+      </div>
+      <ol id="metro-list" class="metro-list"></ol>
+    </div>
+    <ol id="routes" class="routes"></ol>
+    <div id="engine" class="engine" hidden></div>
+
+    <div id="google-row" class="google" hidden>
+      <label>У Google было <input id="google-m" type="number" inputmode="numeric" placeholder="м"> м</label>
+      <span id="saving"></span>
+    </div>
+
+    <div class="actions">
+      <button id="btn-go" class="chip go" hidden>▶ Идти</button>
+      <button id="btn-start" class="chip">Старт: моё место</button>
+      <button id="btn-block" class="chip">⛔ Тут не пройти</button>
+      <button id="btn-blocks" class="chip" hidden>Блокировки: <b id="blocks-n">0</b></button>
+    </div>
+  </section>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
