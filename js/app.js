@@ -13,6 +13,7 @@ import { busDepartures, nextAfter, dayType, DAY_LABEL } from './bus.js';
 import { createMapView, STYLE } from './mapview.js';
 import { setupOffline } from './offline.js';
 import { ghRoutes, ghAvailable } from './ghrouter.js';
+import { busToMetro } from './tometro.js';
 
 const $ = (id) => document.getElementById(id);
 const WALK_M_PER_MIN = 80; // ~4.8 км/ч
@@ -200,6 +201,7 @@ function renderMetro() {
   const left = state.navAt != null ? Math.max(0, r.length - state.navAt) : r.length;
   const walkMin = Math.ceil(left / WALK_M_PER_MIN);
 
+  renderMetroBus(now, walkMin);
   if (state.nav && state.gps && state.navAt != null) {
     const w = onTheWay(state.metro, { dir: state.metroDir, now, walkMin });
     list.innerHTML = w
@@ -221,6 +223,37 @@ function renderMetro() {
       .join('') +
     `<div class="metro-note">Пешком ~${walkMin} мин + ${METRO_BUFFER_MIN} мин на станции</div>` +
     metroSourceNote();
+}
+
+// До метро на автобусе (3B / 4 от C/221 – C/205 до поликлиники на Carrer 29) — если это быстрее, чем пешком.
+function renderMetroBus(now, walkMin) {
+  const box = $('metro-bus');
+  const cfg = state.bus?.toMetro;
+  const stop = cfg && state.bus.stops.find((s) => s.id === cfg.stop);
+  const w = stop && !state.nav ? walkingDistance(stop) : null;
+  if (!w || w.m > 1500) { box.hidden = true; return; }
+  const walkToStopMin = Math.ceil(w.m / WALK_M_PER_MIN);
+  const opts = busToMetro(state.bus, state.metro, {
+    now, dir: state.metroDir, walkToStopMin, walkToMetroMin: walkMin, override: busOverride, busBufferMin: BUS_BUFFER_MIN, metroBufferMin: METRO_BUFFER_MIN,
+  });
+  box.hidden = false;
+  const gainText = (g) => (g === Infinity ? 'пешком на этот поезд уже не успеть' : g > 0 ? `можно выйти на ${g} мин позже, чем пешком` : g === 0 ? 'выходить так же, как пешком' : `пешком можно выйти на ${-g} мин позже`);
+  const rows = opts.map((o) => {
+    const cls = o.leaveIn <= 0 ? 'now' : o.leaveIn <= 5 ? 'soon' : '';
+    const when = o.leaveIn <= 0 ? 'выходите сейчас' : `через ${o.leaveIn} мин`;
+    return `<li class="${cls}${o.gainMin > 0 ? ' win' : ' lose'}" data-t="${+o.bus}" data-line="${escapeHtml(o.line)}">` +
+      `<span class="tr">${hhmm(o.bus)}</span>` +
+      `<span class="lv"><b class="bus-line pb">${escapeHtml(o.line)}</b> выйти в ${hhmm(o.leave)} → поезд ${hhmm(o.train)}<small>${gainText(o.gainMin)}</small></span>` +
+      `<span class="in">${when}</span></li>`;
+  }).join('');
+  box.innerHTML =
+    `<div class="metro-bus-head">🚌 Или на автобусе</div>` +
+    (rows ? `<ol class="metro-list">${rows}</ol>` : '<div class="metro-note">В ближайшие часы автобусов к метро нет.</div>') +
+    `<div class="metro-note">${escapeHtml(stop.name)} (${escapeHtml(stop.side)}, ~${walkToStopMin} мин пешком) → ` +
+    `выйти на 3-й остановке <b>${escapeHtml(cfg.alight.name)}</b>, оттуда ~${Math.ceil(cfg.walkM / WALK_M_PER_MIN)} мин до станции. ${escapeHtml(cfg.note)}</div>`;
+  box.querySelectorAll('li[data-t]').forEach((li) => {
+    li.onclick = () => setDest({ lat: stop.lat, lon: stop.lon, label: `Остановка ${stop.name} (${li.dataset.line} в ${hhmm(new Date(+li.dataset.t))} → метро)` });
+  });
 }
 
 // Откуда расписание и насколько оно свежее. Опоздания в реальном времени не учтены.

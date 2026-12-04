@@ -111,6 +111,13 @@ body.navigating .routes li:not(.on) { display: none; }
 .metro-list .soon .in { color: #ea580c; }
 .metro-list .ok .in { color: var(--ok); }
 .metro-note { color: var(--muted); font-size: 13px; margin-top: 4px; }
+.metro-bus { margin-top: 10px; padding-top: 8px; border-top: 2px dashed #fecaca; }
+.metro-bus-head { font-weight: 700; }
+.metro-bus li { cursor: pointer; }
+.metro-bus .lv small { display: block; font-size: 12px; color: var(--muted); }
+.metro-bus .win .lv small { color: var(--ok); font-weight: 600; }
+.metro-bus .lose { opacity: .6; }
+.metro-bus .bus-line { margin-right: 2px; }
 .metro-note a { color: inherit; }
 .metro-note.stale { color: #b45309; font-weight: 600; }
 body.navigating .routes li .d { display: none; }

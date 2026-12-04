@@ -1,12 +1,12 @@
 // Работа без интернета. Страница, данные и карта района хранятся в телефоне.
 // Свои файлы — сначала сеть (чтобы приходили обновления), без сети — из кэша.
 // Тайлы, шрифты, значки карты и библиотека MapLibre не меняются по одному адресу — сначала кэш.
-const APP = 'kp-app-v4';
+const APP = 'kp-app-v5';
 const MAP = 'kp-map-v1';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest', 'icon.svg',
   'js/app.js', 'js/mapview.js', 'js/ghrouter.js', 'js/graph.js', 'js/routing.js', 'js/geo.js', 'js/blocks.js',
-  'js/geocode.js', 'js/guidance.js', 'js/alerts.js', 'js/metro.js', 'js/hours.js', 'js/food.js', 'js/offline.js', 'js/bus.js', 'js/clock.js',
+  'js/geocode.js', 'js/guidance.js', 'js/alerts.js', 'js/metro.js', 'js/hours.js', 'js/food.js', 'js/offline.js', 'js/bus.js', 'js/clock.js', 'js/tometro.js',
   'data/graph.json', 'data/places.json', 'data/metro.json', 'data/food.json', 'data/bus.json',
 ];
 
