@@ -7,6 +7,7 @@ import { buildSteps, progressOnRoute, nextStep, describe, fmtDistance } from './
 import { createAlerts } from './alerts.js';
 import { planLeave, onTheWay, hhmm } from './metro.js';
 import { CUISINES, WHEN, filterFood, title, subtitle, hoursText } from './food.js';
+import { openState } from './hours.js';
 import { createMapView, STYLE } from './mapview.js';
 import { setupOffline } from './offline.js';
 import { ghRoutes, ghAvailable } from './ghrouter.js';
@@ -672,7 +673,7 @@ function renderFood() {
 
 // Постоянные значки на карте: дом, метро, супермаркеты, estancos.
 // Касание значка — маршрут туда.
-const PLACE_ICON = { school: '🏫', metro: '🚇', consum: 'C', mercadona: 'M', estanco: '🚬' };
+const PLACE_ICON = { school: '🏫', metro: '🚇', consum: 'C', mercadona: 'M', estanco: '🚬', pharmacy: '💊', greengrocer: '🥦', shop: '🛒' };
 
 function drawPlaces() {
   if (!state.places) return;
@@ -680,7 +681,7 @@ function drawPlaces() {
   const put = (place, emoji, kind) =>
     items.push({
       lat: place.lat, lon: place.lon, className: `poi poi-${kind}`, html: `<span>${emoji}</span>`,
-      tooltip: place.label.replace(/ — .*/, ''),
+      tooltip: place.label.replace(/ — .*/, '') + (place.oh ? ' — ' + hoursText({ oh: place.oh }).text : ''),
       onClick: () => {
         if (state.blocking || state.armStart) return;
         $('quick').querySelectorAll('button').forEach((x) => x.classList.remove('on'));
@@ -731,14 +732,21 @@ function renderQuick() {
   }
 }
 
-// Из всех магазинов сети выбираем тот, до которого короче всего идти по улицам.
+// Из всех мест группы выбираем то, до которого короче всего идти по улицам.
+// Если у мест известны часы — сначала среди открытых сейчас (аптека в 22:00 должна быть открытой).
 function goNearest(group) {
   const from = startPoint();
   if (!from || !state.graph) return toast('Нет старта: включите геолокацию, отметьте дом или нажмите «Старт» и коснитесь карты');
-  const best = pickNearest(state.graph, from, group.items, { blocked: blocks.set });
+  const now = new Date();
+  const isOpen = (it) => openState(it.oh, now)?.open; // true / false / undefined (неизвестно)
+  const notClosed = group.items.filter((it) => isOpen(it) !== false);
+  const pool = notClosed.length ? notClosed : group.items;
+  const best = pickNearest(state.graph, from, pool, { blocked: blocks.set });
   if (!best) return toast(`Не нашёл пешего пути ни до одного: ${group.label}`);
-  const label = group.items.length > 1 ? `${best.item.label} — ближайший пешком` : best.item.label;
+  const hours = best.item.oh ? ' · ' + hoursText({ oh: best.item.oh }, now).text : '';
+  const label = (pool.length > 1 ? `${best.item.label} — ближайший пешком` : best.item.label) + hours;
   setDest({ ...best.item, label });
+  if (!notClosed.length) toast('Сейчас всё закрыто — показываю ближайшее');
 }
 
 // --- загрузка графа -----------------------------------------------------------------

@@ -96,7 +96,9 @@ export async function ghRoutes(from, to, opts = {}, fetchFn = fetch) {
       err.detail = msg;
       throw err;
     }
-    return json.paths.map(toRoute).sort((a, b) => a.length - b.length);
+    // Варианты почти одинаковой длины (разница пара метров) — по сути один маршрут.
+    const routes = json.paths.map(toRoute).sort((a, b) => a.length - b.length);
+    return routes.filter((r, i) => i === 0 || r.length - routes[i - 1].length >= 3);
   } finally {
     clearTimeout(timer);
   }
