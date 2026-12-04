@@ -140,3 +140,21 @@ body.navigating .engine { display: none; }
 .poi-pharmacy span { background: #ecfdf5; border-color: #059669; font-size: 16px; }
 .poi-greengrocer span { background: #f7fee7; border-color: #65a30d; font-size: 16px; }
 .poi-shop span { background: #f8fafc; border-color: #64748b; font-size: 16px; }
+/* --- автобусы --- */
+.poi-bus { display: flex; flex-direction: column; align-items: center; }
+.poi-bus span { background: #eff6ff; border-color: #1d4ed8; font-size: 17px; }
+.bus-tag { margin-top: 2px; background: #1d4ed8; color: #fff; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 8px; white-space: nowrap; box-shadow: 0 1px 4px rgb(0 0 0 / .3); }
+.bus-stops { display: grid; gap: 6px; margin: 4px 0 6px; }
+.bus-stop { background: #eff6ff; border-radius: 10px; padding: 7px 10px; font-size: 14px; }
+.bus-stop small { color: var(--muted); }
+.bus-stop-note { color: #1e3a8a; font-size: 13px; margin-top: 2px; }
+.bus-time { font-weight: 800; font-size: 17px; }
+.bus-line { display: inline-block; min-width: 30px; text-align: center; color: #fff; border-radius: 6px; padding: 0 5px; font-size: 13px; }
+.bus-line.pb { background: #db2777; }
+.bus-line.mb { background: #ea580c; }
+.bus-list li.soon .fd { color: #c2410c; }
+.bus-list li.late { opacity: .5; }
+.bus-list li { display: block; }
+.bus-list li > span { display: block; text-align: left; }
+.bus-list li .fd { font-weight: 600; margin-top: 2px; text-align: left; }
+.bus-list li .fh { display: none; }

@@ -8,6 +8,7 @@ import { createAlerts } from './alerts.js';
 import { planLeave, onTheWay, hhmm } from './metro.js';
 import { CUISINES, WHEN, filterFood, title, subtitle, hoursText } from './food.js';
 import { openState } from './hours.js';
+import { busDepartures, nextAfter, dayType, DAY_LABEL } from './bus.js';
 import { createMapView, STYLE } from './mapview.js';
 import { setupOffline } from './offline.js';
 import { ghRoutes, ghAvailable } from './ghrouter.js';
@@ -633,6 +634,7 @@ function closeFood() {
   document.body.classList.remove('food-open');
   $('food').hidden = true;
   $('shops').hidden = true;
+  $('bus').hidden = true;
   view.setMarkers('food', []);
   $('quick').querySelectorAll('button').forEach((x) => x.classList.remove('on'));
 }
@@ -692,6 +694,18 @@ function drawPlaces() {
       },
     });
   for (const g of state.places.groups) for (const it of g.items) put(it, PLACE_ICON[g.key] || '📍', g.key);
+  // Остановки автобуса: подпись — куда отсюда уезжают (важно: две остановки по разные стороны улицы).
+  for (const st of state.bus?.stops || []) {
+    items.push({
+      lat: st.lat, lon: st.lon, className: 'poi poi-bus',
+      html: `<span>🚌</span><b class="bus-tag">→ ${escapeHtml(st.id === '205' ? 'Paterna · València' : 'Parc Tecnològic')}</b>`,
+      tooltip: `${st.name} (№${st.ref}), ${st.side}. ${st.note}`,
+      onClick: () => {
+        if (state.blocking || state.armStart) return;
+        openBus();
+      },
+    });
+  }
   if (state.places.home) put(state.places.home, '🏠', 'home'); // последним — поверх соседей
   view.setMarkers('places', items);
 }
@@ -729,12 +743,87 @@ function renderQuick() {
     add('🏠 Отметить дом', armHome);
   }
   if (state.food) add('🍽 Рестораны', openFood);
+  if (state.bus) add('🚌 Автобус', openBus);
   if (state.places.groups.some((g) => PRODUCE.includes(g.key) && g.items.length)) add('🛒 Продукты', openShops);
   for (const g of state.places.groups) {
     if (!g.items.length || PRODUCE.includes(g.key)) continue;
     add(g.label, () => goNearest(g));
   }
 }
+
+// --- автобусы у дома: Paternabus и Metrobús ----------------------------------------------
+
+const BUS_BUFFER_MIN = 2; // прийти на остановку за 2 минуты
+const busDay = $('bus-day');
+let busOverride = null; // тип дня, выбранный вручную (только на сегодня)
+
+function openBus() {
+  document.body.classList.add('food-open');
+  $('food').hidden = true;
+  $('shops').hidden = true;
+  $('bus').hidden = false;
+  $('sheet').scrollTop = 0;
+  renderBus();
+}
+$('bus-close').onclick = closeFood;
+busDay.onchange = () => {
+  busOverride = busDay.value === 'auto' ? null : busDay.value;
+  renderBus();
+};
+
+function renderBus() {
+  const bus = state.bus;
+  if (!bus) return;
+  const now = new Date();
+  const auto = dayType(bus, now);
+  busDay.innerHTML =
+    `<option value="auto">Сегодня: ${DAY_LABEL[auto]}</option>` +
+    Object.entries(DAY_LABEL).filter(([k]) => k !== auto).map(([k, v]) => `<option value="${k}">Считать, что сегодня ${v}</option>`).join('');
+  busDay.value = busOverride || 'auto';
+
+  const stops = Object.fromEntries(bus.stops.map((s) => [s.id, s]));
+  const walk = Object.fromEntries(bus.stops.map((s) => [s.id, walkingDistance(s)]));
+  $('bus-stops').innerHTML = bus.stops
+    .map((s) => {
+      const w = walk[s.id];
+      return `<div class="bus-stop"><b>🚏 ${escapeHtml(s.name)}</b> <small>№${s.ref}${w ? ' · ' + fmtM(w.m) : ''}</small>` +
+        `<div>${escapeHtml(s.side)} → <b>${escapeHtml(s.goes)}</b></div><div class="bus-stop-note">${escapeHtml(s.note)}</div></div>`;
+    })
+    .join('');
+
+  const list = $('bus-list');
+  list.innerHTML = '';
+  const deps = busDepartures(bus, now, { hours: 4, override: busOverride }).slice(0, 12);
+  for (const d of deps) {
+    const st = stops[d.stop];
+    const w = walk[d.stop];
+    const walkMin = w ? Math.ceil(w.m / WALK_M_PER_MIN) : 0;
+    const leave = new Date(d.time - (walkMin + BUS_BUFFER_MIN) * 60e3);
+    const leaveIn = Math.round((leave - now) / 60e3);
+    const cls = leaveIn < 0 ? 'late' : leaveIn <= 5 ? 'soon' : '';
+    const when = leaveIn < -BUS_BUFFER_MIN ? 'не успеть' : leaveIn <= 0 ? 'выходите сейчас' : `выйти в ${hhmm(leave)} · через ${leaveIn} мин`;
+    const li = document.createElement('li');
+    li.className = cls;
+    li.innerHTML =
+      `<span class="fn"><span class="bus-time">${hhmm(d.time)}</span> <span class="bus-line ${d.net === 'Metrobús' ? 'mb' : 'pb'}">${escapeHtml(d.line)}</span> → ${escapeHtml(d.to)}</span>` +
+      `<span class="fd">${escapeHtml(when)}</span>` +
+      `<span class="fs">🚏 ${escapeHtml(st.name)} · ${escapeHtml(st.side)}${w ? ` · пешком ~${walkMin} мин` : ''}</span>` +
+      `<span class="fh">${w ? `пешком ~${walkMin} мин` : ''}</span>`;
+    li.onclick = () => {
+      closeFood();
+      setDest({ lat: st.lat, lon: st.lon, label: `Остановка ${st.name} (${d.line} в ${hhmm(d.time)})` });
+    };
+    list.appendChild(li);
+  }
+  if (!deps.length) {
+    const n = nextAfter(bus, now, { override: busOverride });
+    list.innerHTML = `<li class="empty">В ближайшие 4 часа автобусов нет.${n ? ` Следующий: ${n.line} в ${hhmm(n.time)}${n.time.getDate() !== now.getDate() ? ' (завтра)' : ''}.` : ''}</li>`;
+  }
+  $('bus-note').innerHTML =
+    `Плановое расписание (${bus.sources.map((s) => `<a href="${s.url}" target="_blank" rel="noopener">${escapeHtml(s.label)}</a>`).join('; ')}). ` +
+    'Опоздания не видны. Местные праздники Патерны могут быть не учтены — тогда выберите день вручную. В августе 3B, 2B и 2C не ходят.';
+}
+setInterval(() => { if (!$('bus').hidden && !document.hidden) renderBus(); }, 30000);
 
 // --- продукты: Consum, Mercadona, овощные и другие магазины в одном списке ---------------
 
@@ -814,6 +903,7 @@ function goNearest(group) {
       state.places.home = JSON.parse(localStorage.getItem('kp.home') || 'null') || state.places.home || null;
       state.metro = await fetch('data/metro.json').then((r) => r.json()).catch(() => null);
       state.food = await fetch('data/food.json').then((r) => r.json()).catch(() => null);
+      state.bus = await fetch('data/bus.json').then((r) => r.json()).catch(() => null);
       renderQuick();
       drawPlaces();
       renderStartBtn();
