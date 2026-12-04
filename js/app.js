@@ -624,12 +624,15 @@ function walkingDistance(place) {
 
 function openFood() {
   document.body.classList.add('food-open');
+  $('shops').hidden = true;
   $('food').hidden = false;
+  $('sheet').scrollTop = 0;
   renderFood();
 }
 function closeFood() {
   document.body.classList.remove('food-open');
   $('food').hidden = true;
+  $('shops').hidden = true;
   view.setMarkers('food', []);
   $('quick').querySelectorAll('button').forEach((x) => x.classList.remove('on'));
 }
@@ -726,10 +729,59 @@ function renderQuick() {
     add('🏠 Отметить дом', armHome);
   }
   if (state.food) add('🍽 Рестораны', openFood);
+  if (state.places.groups.some((g) => PRODUCE.includes(g.key) && g.items.length)) add('🛒 Продукты', openShops);
   for (const g of state.places.groups) {
-    if (!g.items.length) continue;
+    if (!g.items.length || PRODUCE.includes(g.key)) continue;
     add(g.label, () => goNearest(g));
   }
+}
+
+// --- продукты: Consum, Mercadona, овощные и другие магазины в одном списке ---------------
+
+const PRODUCE = ['consum', 'mercadona', 'greengrocer', 'shop'];
+const PRODUCE_LABEL = { consum: 'Consum', mercadona: 'Mercadona', greengrocer: 'Овощи и фрукты', shop: 'Другие (Lidl, Aldi, Dia…)' };
+const shopKind = $('shops-kind');
+shopKind.innerHTML =
+  '<option value="all">Все продуктовые</option>' + PRODUCE.map((k) => `<option value="${k}">${PRODUCE_LABEL[k]}</option>`).join('');
+shopKind.value = localStorage.getItem('kp.shops') || 'all';
+shopKind.onchange = () => {
+  localStorage.setItem('kp.shops', shopKind.value);
+  renderShops();
+};
+
+function openShops() {
+  document.body.classList.add('food-open');
+  $('food').hidden = true;
+  $('shops').hidden = false;
+  $('sheet').scrollTop = 0;
+  renderShops();
+}
+$('shops-close').onclick = closeFood;
+
+function renderShops() {
+  const now = new Date();
+  const kinds = shopKind.value === 'all' ? PRODUCE : [shopKind.value];
+  const rows = state.places.groups
+    .filter((g) => kinds.includes(g.key))
+    .flatMap((g) => g.items.map((it) => ({ it, kind: g.key, d: walkingDistance(it) })))
+    .sort((a, b) => (a.d?.m ?? Infinity) - (b.d?.m ?? Infinity));
+  const list = $('shops-list');
+  list.innerHTML = '';
+  for (const { it, kind, d } of rows) {
+    const [name, ...addr] = it.label.split(',');
+    const h = it.oh ? hoursText({ oh: it.oh }, now) : null;
+    const li = document.createElement('li');
+    li.innerHTML =
+      `<span class="fn">${escapeHtml(name)}</span><span class="fd">${d ? `${d.exact ? '' : '~'}${fmtM(d.m)} · ${fmtMin(d.m).replace('~', '')}` : ''}</span>` +
+      `<span class="fs">${escapeHtml(PRODUCE_LABEL[kind].replace(/ \(.*/, ''))}${addr.length ? ' · ' + escapeHtml(addr.join(',').trim()) : ''}</span>` +
+      `<span class="fh ${h ? h.cls : 'unk'}">${escapeHtml(h ? h.text : 'часы неизвестны')}</span>`;
+    li.onclick = () => {
+      closeFood();
+      setDest({ ...it, label: it.label + (h ? ' · ' + h.text : '') });
+    };
+    list.appendChild(li);
+  }
+  if (!rows.length) list.innerHTML = '<li class="empty">Нет таких магазинов в районе</li>';
 }
 
 // Из всех мест группы выбираем то, до которого короче всего идти по улицам.
