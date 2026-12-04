@@ -1,3 +1,4 @@
+import { madridNow } from './clock.js';
 import { openState, openDuring } from './hours.js';
 
 // Группы кухни для выпадающего списка. Одно заведение может быть в нескольких.
@@ -40,7 +41,7 @@ export function matchesCuisine(place, key) {
 }
 
 // true / false / null (часы неизвестны или непонятны)
-export function matchesWhen(place, key, now = new Date()) {
+export function matchesWhen(place, key, now = madridNow()) {
   if (key === 'any') return true;
   if (key === 'now') return openState(place.oh, now)?.open ?? null;
   const today = (now.getDay() + 6) % 7;
@@ -54,7 +55,7 @@ export function matchesWhen(place, key, now = new Date()) {
 }
 
 // → { shown: [...], unknownHours: число скрытых из‑за неизвестных часов }
-export function filterFood(places, { cuisine = 'all', when = 'any', now = new Date() } = {}) {
+export function filterFood(places, { cuisine = 'all', when = 'any', now = madridNow() } = {}) {
   const shown = [];
   let unknownHours = 0;
   for (const p of places) {
@@ -77,7 +78,7 @@ export function subtitle(p) {
   return parts.join(' · ');
 }
 
-export function hoursText(p, now = new Date()) {
+export function hoursText(p, now = madridNow()) {
   const s = openState(p.oh, now);
   if (!p.oh) return { cls: 'unk', text: 'часы неизвестны' };
   if (!s) return { cls: 'unk', text: p.oh };

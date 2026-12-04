@@ -1,3 +1,4 @@
+import { madridNow } from './clock.js';
 import { Graph } from './graph.js';
 import { findRoutes, pickNearest } from './routing.js';
 import { remainingAlong, haversine } from './geo.js';
@@ -195,7 +196,7 @@ function renderMetro() {
   box.hidden = false;
   box.querySelectorAll('.metro-dirs button').forEach((b) => b.classList.toggle('on', b.dataset.dir === state.metroDir));
   const list = $('metro-list');
-  const now = new Date();
+  const now = madridNow();
   const left = state.navAt != null ? Math.max(0, r.length - state.navAt) : r.length;
   const walkMin = Math.ceil(left / WALK_M_PER_MIN);
 
@@ -642,7 +643,7 @@ $('food-close').onclick = closeFood;
 
 function renderFood() {
   if (!state.food) return;
-  const now = new Date();
+  const now = madridNow();
   const { shown, unknownHours } = filterFood(state.food.places, { cuisine: foodPrefs.cuisine, when: foodPrefs.when, now });
   const rows = shown
     .map((p) => ({ p, d: walkingDistance(p) }))
@@ -775,7 +776,7 @@ busDay.onchange = () => {
 function renderBus() {
   const bus = state.bus;
   if (!bus) return;
-  const now = new Date();
+  const now = madridNow();
   const auto = dayType(bus, now);
   busDay.innerHTML =
     `<option value="auto">Сегодня: ${DAY_LABEL[auto]}</option>` +
@@ -849,7 +850,7 @@ function openShops() {
 $('shops-close').onclick = closeFood;
 
 function renderShops() {
-  const now = new Date();
+  const now = madridNow();
   const kinds = shopKind.value === 'all' ? PRODUCE : [shopKind.value];
   const rows = state.places.groups
     .filter((g) => kinds.includes(g.key))
@@ -879,7 +880,7 @@ function renderShops() {
 function goNearest(group) {
   const from = startPoint();
   if (!from || !state.graph) return toast('Нет старта: включите геолокацию, отметьте дом или нажмите «Старт» и коснитесь карты');
-  const now = new Date();
+  const now = madridNow();
   const isOpen = (it) => openState(it.oh, now)?.open; // true / false / undefined (неизвестно)
   const notClosed = group.items.filter((it) => isOpen(it) !== false);
   const pool = notClosed.length ? notClosed : group.items;

@@ -1,3 +1,4 @@
+import { madridNow } from './clock.js';
 // Разбор часов работы в формате OpenStreetMap (opening_hours) — частые случаи:
 //   "Mo-Fr 09:00-14:00,17:00-22:00; Sa 10:00-14:00; Su off"
 //   "Mo-Su 18:00-01:00" (через полночь), "24/7", "PH closed" (праздники пропускаем)
@@ -74,7 +75,7 @@ const fmt = (min) => {
   return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 };
 
-export function openState(oh, date = new Date()) {
+export function openState(oh, date = madridNow()) {
   const week = parseHours(oh);
   if (!week) return null;
   const day = (date.getDay() + 6) % 7;
