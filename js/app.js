@@ -734,7 +734,7 @@ function renderQuick() {
 // Из всех магазинов сети выбираем тот, до которого короче всего идти по улицам.
 function goNearest(group) {
   const from = startPoint();
-  if (!from || !state.graph) return toast('Сначала нужен старт');
+  if (!from || !state.graph) return toast('Нет старта: включите геолокацию, отметьте дом или нажмите «Старт» и коснитесь карты');
   const best = pickNearest(state.graph, from, group.items, { blocked: blocks.set });
   if (!best) return toast(`Не нашёл пешего пути ни до одного: ${group.label}`);
   const label = group.items.length > 1 ? `${best.item.label} — ближайший пешком` : best.item.label;
