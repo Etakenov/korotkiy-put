@@ -912,24 +912,34 @@ const KIND_LABEL = {
   consum: 'Consum', mercadona: 'Mercadona', greengrocer: 'Овощи и фрукты', shop: 'Другие (Lidl, Aldi, Dia…)',
   pharmacy: 'Аптека', estanco: 'Estanco (табак, марки, лотерея)',
 };
+// Одна кнопка «Магазины»: продукты, аптеки, табачные. Фильтр: всё / все продукты / конкретный вид.
 const SHOP_SETS = {
-  produce: { button: '🛒 Продукты', title: '🛒 Продукты', all: 'Все продуктовые', kinds: PRODUCE },
-  daily: { button: '💊 Аптека · Estanco', title: '💊 Аптеки и 🚬 Estanco', all: 'Аптеки и Estanco', kinds: ['pharmacy', 'estanco'] },
+  shops: {
+    button: '🛒 Магазины', title: '🛒 Магазины', kinds: [...PRODUCE, 'pharmacy', 'estanco'],
+    filters: [
+      ['all', 'Все магазины'],
+      ['produce', '🥦 Продукты (все)'],
+      ...PRODUCE.map((k) => [k, '   ' + KIND_LABEL[k]]),
+      ['pharmacy', '💊 Аптеки'],
+      ['estanco', '🚬 Табачные (Estanco)'],
+    ],
+    groups: { produce: PRODUCE },
+  },
 };
-let shopSet = 'produce';
+let shopSet = 'shops';
 const shopKind = $('shops-kind');
 shopKind.onchange = () => {
   localStorage.setItem('kp.shops.' + shopSet, shopKind.value);
   renderShops();
 };
 
-function openShops(key = 'produce') {
+function openShops(key = 'shops') {
   shopSet = key;
   const set = SHOP_SETS[key];
   $('shops-title').textContent = set.title;
-  shopKind.innerHTML = `<option value="all">${set.all}</option>` + set.kinds.map((k) => `<option value="${k}">${KIND_LABEL[k]}</option>`).join('');
+  shopKind.innerHTML = set.filters.map(([v, l]) => `<option value="${v}">${escapeHtml(l).replace(/^ +/, (m) => '&nbsp;'.repeat(m.length * 2))}</option>`).join('');
   const saved = localStorage.getItem('kp.shops.' + key);
-  shopKind.value = saved && (saved === 'all' || set.kinds.includes(saved)) ? saved : 'all';
+  shopKind.value = set.filters.some(([v]) => v === saved) ? saved : 'all';
   document.body.classList.add('food-open');
   $('food').hidden = true;
   $('shops').hidden = false;
@@ -940,7 +950,8 @@ $('shops-close').onclick = closeFood;
 
 function renderShops() {
   const now = madridNow();
-  const kinds = shopKind.value === 'all' ? SHOP_SETS[shopSet].kinds : [shopKind.value];
+  const set = SHOP_SETS[shopSet];
+  const kinds = shopKind.value === 'all' ? set.kinds : set.groups[shopKind.value] || [shopKind.value];
   const rows = state.places.groups
     .filter((g) => kinds.includes(g.key))
     .flatMap((g) => g.items.map((it) => ({ it, kind: g.key, d: walkingDistance(it) })))
