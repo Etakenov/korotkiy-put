@@ -601,6 +601,37 @@ function loadHome() {
   }
 }
 
+// Отметить или перенести дом: значок 🏠 стоит в центре экрана, карта двигается под ним.
+function startPickHome() {
+  state.armHome = true;
+  setBlocking(false);
+  state.armStart = false;
+  if (document.body.classList.contains('food-open')) closeFood();
+  const h = state.places.home;
+  const c = h ? [h.lat, h.lon] : state.gps;
+  if (c) view.raw.jumpTo({ center: [c[1], c[0]], zoom: Math.max(view.getZoom(), 18) });
+  else view.raw.jumpTo({ zoom: Math.max(view.getZoom(), 17) });
+  document.body.classList.add('picking');
+  $('pick').hidden = false;
+}
+function endPickHome() {
+  state.armHome = false;
+  document.body.classList.remove('picking');
+  $('pick').hidden = true;
+}
+$('pick-cancel').onclick = endPickHome;
+$('pick-ok').onclick = () => {
+  const c = view.raw.getCenter();
+  endPickHome();
+  state.places.home = { lat: +c.lat.toFixed(7), lon: +c.lng.toFixed(7), label: 'Дом' };
+  drawPlaces();
+  renderQuick();
+  renderStartBtn();
+  toast('Дом сохранён в этом телефоне. Перенести — подержите кнопку «Дом».');
+  saveHome(state.places.home); // если браузер не сохраняет — предупреждение заменит сообщение выше
+  if (state.dest) recompute({ keepView: true });
+};
+
 // --- касание карты ----------------------------------------------------------------
 
 view.onClick((p) => {
@@ -608,14 +639,7 @@ view.onClick((p) => {
   if (!state.graph) return;
   if (state.blocking) return toggleBlockAt(p);
   if (state.armHome) {
-    state.armHome = false;
-    state.places.home = { lat: p[0], lon: p[1], label: 'Дом' };
-    saveHome(state.places.home);
-    drawPlaces();
-    renderQuick();
-    renderStartBtn();
-    toast('Дом отмечен. Чтобы перенести — подержите кнопку «Дом».');
-    if (state.dest) recompute({ keepView: true });
+    view.raw.easeTo({ center: [p[1], p[0]], duration: 300 }); // касание — подвинуть карту сюда
     return;
   }
   if (state.armStart) {
@@ -843,12 +867,7 @@ function renderQuick() {
     box.appendChild(b);
     return b;
   };
-  const armHome = () => {
-    state.armHome = true;
-    setBlocking(false);
-    state.armStart = false;
-    toast('Коснитесь карты там, где ваш дом. Он сохранится только в этом телефоне.', 6000);
-  };
+  const armHome = () => startPickHome();
   if (state.places.home) {
     const b = add('🏠 Дом', () => setDest(state.places.home));
     // Подержать кнопку ~0,7 с — перенести дом.

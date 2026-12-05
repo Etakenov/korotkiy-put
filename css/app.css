@@ -188,3 +188,16 @@ body.navigating .engine { display: none; }
 .tl-1 { background: #d4a900; } .tl-2 { background: #d6006f; } .tl-3 { background: #c8102e; } .tl-5 { background: #00843d; }
 .tl-4 { background: #014a99; } .tl-6 { background: #7a4fa0; } .tl-7 { background: #f08a00; } .tl-8 { background: #00a0b0; } .tl-9 { background: #a05a2c; }
 .poi-metro span, .poi-tram span { font-size: 14px; }
+
+/* Отметка дома: карта двигается под неподвижным значком в центре экрана */
+.toast { pointer-events: none; }
+body.picking .sheet, body.picking #banner { display: none !important; }
+.pick { position: fixed; inset: 0; z-index: 1050; pointer-events: none; }
+.pick-pin { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -100%); display: flex; flex-direction: column; align-items: center; }
+.pick-pin span { font-size: 34px; line-height: 1; filter: drop-shadow(0 2px 3px rgba(0,0,0,.4)); }
+.pick-pin i { width: 8px; height: 8px; border-radius: 50%; background: #dc2626; border: 2px solid #fff; margin-top: 2px; transform: translateY(50%); }
+.pick-bar { position: absolute; left: 12px; right: 12px; bottom: calc(16px + env(safe-area-inset-bottom)); pointer-events: auto;
+  background: #fff; border-radius: 16px; padding: 12px; box-shadow: 0 4px 20px rgba(0,0,0,.25); font-size: 15px; }
+.pick-btns { display: flex; gap: 8px; margin-top: 10px; }
+.pick-btns button { flex: 1; padding: 12px; font-size: 16px; border-radius: 12px; }
+#pick-ok { background: #2563eb; color: #fff; border: 0; font-weight: 700; }
