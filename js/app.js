@@ -9,7 +9,7 @@ import { createAlerts } from './alerts.js';
 import { planLeave, onTheWay, hhmm } from './metro.js';
 import { CUISINES, WHEN, WHERE, matchesWhere, filterFood, title, subtitle, hoursText } from './food.js';
 import { openState } from './hours.js';
-import { busDepartures, nextAfter, dayType, DAY_LABEL, legTrips } from './bus.js';
+import { busDepartures, nextAfter, dayType, DAY_LABEL, destTrips } from './bus.js';
 import { createMapView, STYLE } from './mapview.js';
 import { setupOffline } from './offline.js';
 import { ghRoutes, ghAvailable } from './ghrouter.js';
@@ -106,7 +106,7 @@ async function checkGh() {
 setInterval(() => { if (!document.hidden && !ghUp) checkGh(); }, 30000);
 
 // Две карты улиц: Ла-Каньяда (data/graph.json) и места в Валенсии (data/graph-valencia.json, грузится по требованию).
-const CANYADA_BOX = [39.500, -0.515, 39.560, -0.435];
+const CANYADA_BOX = [39.490, -0.515, 39.560, -0.435];
 const VALENCIA_ZONES = [[39.458, -0.400, 39.487, -0.362], [39.458, -0.342, 39.482, -0.318]]; // центр, пляж
 const inBox = (p, b) => !!p && p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3];
 const inCanyada = (p) => inBox(p, CANYADA_BOX);
@@ -298,49 +298,73 @@ function renderMetroBus(now, walkMin) {
   });
 }
 
-// --- Heron City: туда пешком почти час, поэтому советуем автобус 3B / 4 ----------------------
-const inHeron = (p) => !!p && matchesWhere({ lat: p[0], lon: p[1] }, 'heron');
+// --- Heron City и Патерна: пешком далеко, поэтому советуем автобус 3B / 4 ---------------------
+// Пункт назначения из bus.json → dests, в чью область (food.js → WHERE) попадает точка p.
+const busDestFor = (p) => (p && state.bus?.dests?.find((d) => matchesWhere({ lat: p[0], lon: p[1] }, d.area))) || null;
+// Рядом ли старт с остановкой у дома, откуда уходят эти автобусы.
+const nearHomeStop = (from, dest) => {
+  const st = from && state.bus?.stops.find((s) => s.id === dest.stop);
+  return !!st && haversine(from, [st.lat, st.lon]) < 2000;
+};
+const walkMinBetween = (a, b) => Math.ceil((haversine(a, b) * 1.3) / WALK_M_PER_MIN);
 
-function renderHeronBus(el, now = madridNow()) {
-  const cfg = state.bus?.toHeron;
-  const stop = cfg && state.bus.stops.find((s) => s.id === cfg.stop);
+// target — куда именно едем (ресторан); без него — центр области.
+function renderAreaBus(el, dest, target, now = madridNow()) {
+  const stop = state.bus.stops.find((s) => s.id === dest.stop);
   if (!stop) { el.hidden = true; return; }
   const w = walkingDistance(stop);
   const walkMin = w && w.m <= 2500 ? Math.ceil(w.m / WALK_M_PER_MIN) : null;
-  const ready = new Date(now.getTime() + ((walkMin ?? 0) + BUS_BUFFER_MIN) * 60e3);
-  const out = legTrips(state.bus, cfg.out, ready, { hours: 12, override: busOverride }).slice(0, 3);
+  const lead = ((walkMin ?? 0) + BUS_BUFFER_MIN) * 60e3;
+  const ready = new Date(now.getTime() + lead);
+  const tgt = target || WHERE.find((x) => x.key === dest.area).center;
+  // Для каждого рейса — остановка, с которой быстрее всего дойти до цели.
+  const best = new Map();
+  for (const st of dest.alight) {
+    const wm = walkMinBetween([st.lat, st.lon], tgt);
+    for (const t of destTrips(state.bus, dest, st.name, ready, { override: busOverride })) {
+      const done = t.arr.getTime() + 2 * wm * 60e3; // ходьба «дороже» сидения в автобусе
+      const k = t.line + +t.dep;
+      if (!best.has(k) || done < best.get(k).done) best.set(k, { ...t, wm, done });
+    }
+  }
+  const out = [...best.values()].sort((x, y) => x.dep - y.dep).slice(0, 3);
   const rows = out.map((t) => {
-    const leave = new Date(t.dep.getTime() - ((walkMin ?? 0) + BUS_BUFFER_MIN) * 60e3);
+    const leave = new Date(t.dep.getTime() - lead);
     const inMin = Math.round((leave - now) / 60e3);
     const cls = inMin <= 0 ? 'now' : inMin <= 5 ? 'soon' : '';
     const when = inMin <= 0 ? 'выходите сейчас' : inMin < 60 ? `через ${inMin} мин` : `через ${Math.floor(inMin / 60)} ч ${inMin % 60} мин`;
     return `<li class="${cls}" data-t="${+t.dep}" data-line="${escapeHtml(t.line)}"><span class="tr">${hhmm(t.dep)}</span>` +
       `<span class="lv"><b class="bus-line pb">${escapeHtml(t.line)}</b> ` +
-      (walkMin != null ? `выйти ${hhmm(leave)} → ` : '') +
-      `там ${hhmm(t.arr)}<small>${Math.round((t.arr - t.dep) / 60e3)} мин в автобусе</small></span>` +
+      (walkMin != null ? `выйти ${hhmm(leave)} → ` : '') + `там ${hhmm(t.arr)}` +
+      `<small>${Math.round((t.arr - t.dep) / 60e3)} мин в автобусе · выход ${escapeHtml(t.at)}${t.wm > 2 ? `, ещё ~${t.wm} мин пешком` : ''}</small></span>` +
       `<span class="in">${when}</span></li>`;
   }).join('');
-  // Обратно: от прибытия первого автобуса (или от сейчас) до конца этих суток.
+  // Обратно: ближайшая к цели остановка, от прибытия первого автобуса (или от сейчас) до конца суток.
+  const board = dest.board.slice().sort((x, y) => haversine([x.lat, x.lon], tgt) - haversine([y.lat, y.lon], tgt));
   const base = out[0]?.arr || now;
   const dayEnd = new Date(base.getFullYear(), base.getMonth(), base.getDate() + (base.getHours() < 4 ? 0 : 1), 4);
-  const back = legTrips(state.bus, cfg.back, base, { hours: 24, override: busOverride }).filter((t) => t.dep < dayEnd);
+  let back = [], bst = null;
+  for (const st of board) {
+    back = destTrips(state.bus, dest, st.name, base, { dir: 'back', hours: 24, override: busOverride }).filter((t) => t.dep < dayEnd);
+    if (back.length) { bst = st; break; }
+  }
+  const oneLine = new Set(back.map((t) => t.line)).size === 1;
   const backText = back.length
-    ? (new Set(back.map((t) => t.line)).size === 1 ? `<b>${escapeHtml(back[0].line)}</b> в ` : '') +
-      back.slice(0, 4).map((t) => (new Set(back.map((x) => x.line)).size === 1 ? '' : `<b>${escapeHtml(t.line)}</b> `) + hhmm(t.dep)).join(', ') +
+    ? `с остановки <b>${escapeHtml(bst.name)}</b>: ` + (oneLine ? `<b>${escapeHtml(back[0].line)}</b> в ` : '') +
+      back.slice(0, 4).map((t) => (oneLine ? '' : `<b>${escapeHtml(t.line)}</b> `) + hhmm(t.dep)).join(', ') +
       (back.length > 4 ? ` … <b>последний ${hhmm(back.at(-1).dep)}</b>` : ' — это последние') +
       ` (дома ~${Math.round((back[0].arr - back[0].dep) / 60e3)} мин спустя${back.some((t) => t.est) ? ', время примерное' : ''})`
     : 'сегодня автобусов обратно уже нет — только такси';
   el.hidden = false;
   el.innerHTML =
-    `<div class="metro-bus-head">🚌 В Heron City — на автобусе</div>` +
+    `<div class="metro-bus-head">🚌 ${escapeHtml(dest.label)} — на автобусе</div>` +
     (rows ? `<ol class="metro-list">${rows}</ol>` : '<div class="metro-note">В ближайшие 12 часов автобусов туда нет.</div>') +
-    `<div class="metro-note">Остановка <b>${escapeHtml(stop.name)}</b> (${escapeHtml(stop.side)}` +
-    (walkMin != null ? `, ~${walkMin} мин пешком` : '') + `) → выйти на <b>${escapeHtml(cfg.alight.name)}</b>, у самого центра. ` +
-    `3B — по будням, 4 — по выходным.</div>` +
-    `<div class="metro-note">↩︎ Обратно с остановки <b>${escapeHtml(cfg.board.name)}</b>: ${backText}.</div>` +
-    `<div class="metro-note">${escapeHtml(cfg.note)}</div>`;
+    `<div class="metro-note">Садиться: <b>${escapeHtml(stop.name)}</b> (${escapeHtml(stop.side)}` +
+    (walkMin != null ? `, ~${walkMin} мин пешком` : '') + `).</div>` +
+    `<div class="metro-note">↩︎ Обратно ${backText}.</div>` +
+    `<div class="metro-note">${escapeHtml(dest.note)}</div>`;
   el.querySelectorAll('li[data-t]').forEach((li) => {
-    li.onclick = () => setDest({ lat: stop.lat, lon: stop.lon, label: `Остановка ${stop.name} (${li.dataset.line} в ${hhmm(new Date(+li.dataset.t))} → Heron City)` });
+    li.onclick = () => setDest({ lat: stop.lat, lon: stop.lon, label: `Остановка ${stop.name} (${li.dataset.line} в ${hhmm(new Date(+li.dataset.t))} → ${dest.label})` });
   });
 }
 
@@ -348,8 +372,10 @@ function renderDestBus() {
   const el = $('dest-bus');
   const to = state.dest && [state.dest.lat, state.dest.lon];
   const from = startPoint();
-  if (!inHeron(to) || inHeron(from) || state.nav) { el.hidden = true; return; }
-  renderHeronBus(el);
+  const dest = busDestFor(to);
+  // Только если едем из дома/La Canyada, а не изнутри той же области.
+  if (!dest || busDestFor(from) === dest || !nearHomeStop(from, dest) || state.nav || (to && haversine(from, to) < 1500)) { el.hidden = true; return; }
+  renderAreaBus(el, dest, to);
 }
 
 // Откуда расписание и насколько оно свежее. Опоздания в реальном времени не учтены.
@@ -907,7 +933,8 @@ function renderFood() {
   const rows = shown
     .map((p) => ({ p, d: walkingDistance(p) }))
     .sort((a, b) => (a.d?.m ?? Infinity) - (b.d?.m ?? Infinity));
-  if (foodPrefs.where === 'heron' && !inHeron(startPoint())) renderHeronBus($('food-bus'), now);
+  const areaDest = state.bus?.dests?.find((d) => d.area === foodPrefs.where);
+  if (areaDest && busDestFor(startPoint()) !== areaDest && nearHomeStop(startPoint(), areaDest)) renderAreaBus($('food-bus'), areaDest, null, now);
   else $('food-bus').hidden = true;
   const list = $('food-list');
   list.innerHTML = '';

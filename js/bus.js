@@ -56,10 +56,22 @@ export function legTrips(bus, list, from, { hours = 6, override = null } = {}) {
     for (const tr of list) {
       if (!tr.days.includes(type)) continue;
       tr.dep.forEach((hm, i) => {
+        if (!hm || !tr.arr[i]) return; // автобус эту остановку пропускает
         const dep = at(day, hm);
         if (dep >= from && dep.getTime() <= end) out.push({ line: tr.line, dep, arr: at(day, tr.arr[i]), est: !!tr.est });
       });
     }
   }
   return out.sort((a, b) => a.dep - b.dep);
+}
+
+// Рейсы к месту назначения (dest из bus.json → dests) или обратно.
+// dir: 'out' — от остановки у дома до остановки at; 'back' — от остановки at домой.
+export function destTrips(bus, dest, at, from, { dir = 'out', hours = 12, override = null } = {}) {
+  const list = (dir === 'out' ? dest.out : dest.back)
+    .filter((tr) => tr.stops[at])
+    .map((tr) => (dir === 'out'
+      ? { line: tr.line, days: tr.days, est: tr.est, dep: tr.dep, arr: tr.stops[at] }
+      : { line: tr.line, days: tr.days, est: tr.est, dep: tr.stops[at], arr: tr.arr }));
+  return legTrips(bus, list, from, { hours, override }).map((t) => ({ ...t, at }));
 }

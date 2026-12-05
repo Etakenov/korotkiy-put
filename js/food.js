@@ -22,6 +22,7 @@ export const CUISINES = [
 export const WHERE = [
   { key: 'all', label: 'Везде' },
   { key: 'heron', label: 'В Heron City', center: [39.5302, -0.4415], r: 280 },
+  { key: 'paterna', label: 'В Патерне (центр)', center: [39.5035, -0.4415], r: 900 },
 ];
 
 export function matchesWhere(place, key) {
