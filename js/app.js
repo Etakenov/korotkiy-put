@@ -15,6 +15,7 @@ import { setupOffline } from './offline.js';
 import { ghRoutes, ghAvailable } from './ghrouter.js';
 import { busToMetro, metroToHome } from './tometro.js';
 import { plan as transitPlan } from './transit.js';
+import { startCompass, pickHeading } from './compass.js';
 
 const $ = (id) => document.getElementById(id);
 const WALK_M_PER_MIN = 80; // ~4.8 км/ч
@@ -37,9 +38,13 @@ const state = {
   steps: [],          // подсказки поворотов выбранного маршрута
   navAt: null,        // где я на маршруте (метры от начала)
   nav: false,         // режим «Идти»
-  follow: true,       // карта следует за мной
+  follow: false,      // карта следует за мной (после ◎ или «Идти»)
   announced: new Set(),
-  heading: null,
+  heading: null,      // курс по GPS
+  headingAt: null,    // когда GPS дал курс
+  speed: 0,
+  compass: null,      // курс по компасу телефона
+  rotate: localStorage.getItem('kp.rotate') !== '0', // карта по ходу (иначе север вверху)
   metro: null,        // расписание La Canyada
   metroDir: localStorage.getItem('kp.metroDir') || 'valencia',
 };
@@ -57,7 +62,8 @@ try {
 } catch (e) {
   console.error(e);
   const noop = () => {};
-  view = new Proxy({}, { get: (_, k) => (k === 'getZoom' ? () => 15 : noop) });
+  const raw = new Proxy({}, { get: (_, k) => ({ getBearing: () => 0, isMoving: () => false, getCenter: () => ({ lat: 0, lng: 0 }) })[k] || noop });
+  view = new Proxy({}, { get: (_, k) => (k === 'getZoom' ? () => 15 : k === 'raw' ? raw : noop) });
   document.getElementById('map').innerHTML =
     '<div class="nomap">Карта не показывается: браузер без WebGL2. Маршруты и подсказки работают.</div>';
 }
@@ -365,13 +371,14 @@ function setNav(on) {
   $('btn-go').textContent = on ? '■ Стоп' : '▶ Идти';
   $('btn-go').classList.toggle('stop', on);
   alerts.keepAwake(on);
-  if (!on) view.resetNorth();
+  if (!on && !state.follow) view.resetNorth();
   if (on) {
     alerts.unlock();
+    if (state.rotate) ensureCompass();
     setBlocking(false);
     state.follow = true;
     $('btn-locate').classList.remove('off');
-    if (state.gps) view.follow(state.gps, state.heading, 18, insets());
+    if (state.gps) view.follow(state.gps, mapBearing(), 18, insets());
     else toast('Жду GPS… Подсказки появятся, когда телефон определит место.');
   }
   renderBanner();
@@ -379,7 +386,6 @@ function setNav(on) {
 $('btn-go').onclick = () => setNav(!state.nav);
 // Двинули карту пальцем — перестаём следовать, пока не нажмут ◎.
 view.onDragStart(() => {
-  if (!state.nav) return;
   state.follow = false;
   $('btn-locate').classList.add('off');
 });
@@ -441,10 +447,17 @@ function onGps(pos) {
   const prev = state.gps;
   state.gps = [pos.coords.latitude, pos.coords.longitude];
   // Направление: от GPS, а если его нет — по последнему сдвигу больше 3 м.
-  if (pos.coords.heading != null && !Number.isNaN(pos.coords.heading) && pos.coords.speed > 0.3) state.heading = pos.coords.heading;
-  else if (prev && haversine(prev, state.gps) > 3) state.heading = bearingDeg(prev, state.gps);
-  if (state.nav && state.follow) view.follow(state.gps, state.heading, 17, insets());
-  view.setMe(state.gps, state.heading);
+  state.speed = pos.coords.speed ?? 0;
+  if (pos.coords.heading != null && !Number.isNaN(pos.coords.heading) && pos.coords.speed > 0.3) {
+    state.heading = pos.coords.heading;
+    state.headingAt = Date.now();
+  } else if (prev && haversine(prev, state.gps) > 3) {
+    state.heading = bearingDeg(prev, state.gps);
+    state.headingAt = Date.now();
+    if (state.speed == null || state.speed === 0) state.speed = 1; // двигаемся, хоть телефон и не сказал скорость
+  }
+  if (state.follow) followMe(state.nav ? 17 : null);
+  view.setMe(state.gps, headingNow());
   if (state.manualStart || !state.dest) return;
   const r = state.routes[state.selected];
   const off = r ? remainingAlong(r.coords, state.gps).dist : Infinity;
@@ -472,9 +485,71 @@ if ('geolocation' in navigator) {
 $('btn-locate').onclick = () => {
   state.follow = true;
   $('btn-locate').classList.remove('off');
-  if (state.gps) state.nav ? view.follow(state.gps, state.heading, 17, insets()) : view.setView(state.gps, Math.max(view.getZoom(), 17));
+  if (state.rotate) ensureCompass();
+  if (state.gps) followMe(17);
   else toast('Ещё нет позиции GPS');
 };
+
+// --- направление: стрелка «куда смотрю» и поворот карты ------------------------------
+
+function headingNow() {
+  return pickHeading({ gpsHeading: state.heading, gpsAt: state.headingAt, speed: state.speed, compass: state.compass });
+}
+// Поворот карты: по ходу — курс, иначе север.
+function mapBearing() {
+  return state.rotate ? headingNow() ?? view.raw.getBearing() : 0;
+}
+// Карта следует за мной (после ◎ или «Идти»). В навигации я внизу экрана, иначе — в центре.
+function followMe(zoom) {
+  if (!state.gps) return;
+  if (state.nav) view.follow(state.gps, mapBearing(), zoom ?? 17, insets());
+  else view.raw.easeTo({ center: [state.gps[1], state.gps[0]], bearing: mapBearing(), zoom: zoom ? Math.max(view.getZoom(), zoom) : view.getZoom(), duration: 600 });
+}
+
+let compassState = null; // null — не запускали, 'ok' / 'denied' / 'unsupported'
+async function ensureCompass() {
+  if (compassState) return compassState;
+  compassState = 'starting';
+  let lastRot = 0;
+  compassState = await startCompass((h) => {
+    state.compass = h;
+    if (state.gps) view.setMe(state.gps, headingNow());
+    // Карту поворачиваем не чаще 5 раз в секунду и только заметно (> 3°).
+    const now = Date.now();
+    if (state.follow && state.rotate && now - lastRot > 200 && !view.raw.isMoving()) {
+      const target = headingNow();
+      const d = Math.abs(((target - view.raw.getBearing() + 540) % 360) - 180);
+      if (d > 3) { lastRot = now; view.raw.rotateTo(target, { duration: 200 }); }
+    }
+  });
+  const result = compassState;
+  if (result === 'denied') {
+    toast('Компас не разрешён — направление будет только на ходу, по GPS. Нажмите кнопку N ещё раз, чтобы разрешить.', 6000);
+    compassState = null; // в следующий раз спросим снова
+  }
+  return result;
+}
+
+function renderNorth() {
+  $('btn-north').classList.toggle('on', state.rotate);
+  $('btn-north').querySelector('.needle').style.transform = `rotate(${-view.raw.getBearing()}deg)`;
+  if (state.gps) view.setMe(state.gps, headingNow()); // стрелка «я» считается относительно карты
+}
+view.raw.on('rotate', renderNorth);
+$('btn-north').onclick = async () => {
+  state.rotate = !state.rotate;
+  localStorage.setItem('kp.rotate', state.rotate ? '1' : '0');
+  renderNorth();
+  if (state.rotate) {
+    toast('Карта поворачивается по ходу — когда она следует за вами (◎ или «Идти»)');
+    await ensureCompass();
+    if (state.gps) { state.follow = true; $('btn-locate').classList.remove('off'); followMe(); }
+  } else {
+    view.resetNorth();
+    toast('Север вверху');
+  }
+};
+renderNorth();
 
 let sat = false;
 $('btn-layer').onclick = () => {
