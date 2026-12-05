@@ -7,7 +7,7 @@ import { searchPlaces } from './geocode.js';
 import { buildSteps, progressOnRoute, nextStep, describe, fmtDistance } from './guidance.js';
 import { createAlerts } from './alerts.js';
 import { planLeave, onTheWay, hhmm } from './metro.js';
-import { CUISINES, WHEN, filterFood, title, subtitle, hoursText } from './food.js';
+import { CUISINES, WHEN, WHERE, filterFood, title, subtitle, hoursText } from './food.js';
 import { openState } from './hours.js';
 import { busDepartures, nextAfter, dayType, DAY_LABEL } from './bus.js';
 import { createMapView, STYLE } from './mapview.js';
@@ -106,7 +106,7 @@ async function checkGh() {
 setInterval(() => { if (!document.hidden && !ghUp) checkGh(); }, 30000);
 
 // Две карты улиц: Ла-Каньяда (data/graph.json) и места в Валенсии (data/graph-valencia.json, грузится по требованию).
-const CANYADA_BOX = [39.500, -0.515, 39.560, -0.445];
+const CANYADA_BOX = [39.500, -0.515, 39.560, -0.435];
 const VALENCIA_ZONES = [[39.458, -0.400, 39.487, -0.362], [39.458, -0.342, 39.482, -0.318]]; // центр, пляж
 const inBox = (p, b) => !!p && p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3];
 const inCanyada = (p) => inBox(p, CANYADA_BOX);
@@ -790,17 +790,19 @@ $('q-clear').onclick = () => {
 
 // --- еда: кухня и часы работы -------------------------------------------------------------
 
-const foodPrefs = JSON.parse(localStorage.getItem('kp.food') || '{"cuisine":"all","when":"any"}');
+const foodPrefs = { cuisine: 'all', when: 'any', where: 'all', ...JSON.parse(localStorage.getItem('kp.food') || '{}') };
 const fill = (sel, items, val) => {
   sel.innerHTML = items.map((i) => `<option value="${i.key}">${i.label}</option>`).join('');
   sel.value = val;
 };
 fill($('food-cuisine'), CUISINES, foodPrefs.cuisine);
 fill($('food-when'), WHEN, foodPrefs.when);
-for (const id of ['food-cuisine', 'food-when']) {
+fill($('food-where'), WHERE, foodPrefs.where);
+for (const id of ['food-where', 'food-cuisine', 'food-when']) {
   $(id).addEventListener('change', () => {
     foodPrefs.cuisine = $('food-cuisine').value;
     foodPrefs.when = $('food-when').value;
+    foodPrefs.where = $('food-where').value;
     localStorage.setItem('kp.food', JSON.stringify(foodPrefs));
     renderFood();
   });
@@ -846,7 +848,7 @@ $('food-close').onclick = closeFood;
 function renderFood() {
   if (!state.food) return;
   const now = madridNow();
-  const { shown, unknownHours } = filterFood(state.food.places, { cuisine: foodPrefs.cuisine, when: foodPrefs.when, now });
+  const { shown, unknownHours } = filterFood(state.food.places, { cuisine: foodPrefs.cuisine, when: foodPrefs.when, where: foodPrefs.where, now });
   const rows = shown
     .map((p) => ({ p, d: walkingDistance(p) }))
     .sort((a, b) => (a.d?.m ?? Infinity) - (b.d?.m ?? Infinity));

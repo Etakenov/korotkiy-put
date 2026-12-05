@@ -7,7 +7,7 @@ export const CUISINES = [
   { key: 'spanish', label: 'Испанская / местная', tags: ['spanish', 'regional', 'tapas', 'paella', 'mediterranean', 'valencian'] },
   { key: 'pizza', label: 'Пицца', tags: ['pizza'] },
   { key: 'italian', label: 'Итальянская', tags: ['italian', 'pasta'] },
-  { key: 'asian', label: 'Азиатская', tags: ['chinese', 'asian', 'japanese', 'sushi', 'thai', 'vietnamese', 'indian', 'wok'] },
+  { key: 'asian', label: 'Азиатская', tags: ['chinese', 'asian', 'japanese', 'sushi', 'thai', 'vietnamese', 'indian', 'wok', 'ramen'] },
   { key: 'burger', label: 'Бургеры', tags: ['burger', 'american'] },
   { key: 'kebab', label: 'Кебаб', tags: ['kebab', 'turkish', 'doner'] },
   { key: 'chicken', label: 'Курица', tags: ['chicken'] },
@@ -17,6 +17,20 @@ export const CUISINES = [
   { key: 'icecream', label: 'Мороженое', kinds: ['ice_cream'], tags: ['ice_cream'] },
   { key: 'unknown', label: 'Кухня не указана' },
 ];
+
+// Где искать. Heron City — торгово‑развлекательный центр в Патерне (центр и радиус в метрах).
+export const WHERE = [
+  { key: 'all', label: 'Везде' },
+  { key: 'heron', label: 'В Heron City', center: [39.5302, -0.4415], r: 280 },
+];
+
+export function matchesWhere(place, key) {
+  const w = WHERE.find((x) => x.key === key);
+  if (!w || !w.center) return true;
+  const dy = (place.lat - w.center[0]) * 111320;
+  const dx = (place.lon - w.center[1]) * 111320 * Math.cos((w.center[0] * Math.PI) / 180);
+  return Math.hypot(dx, dy) <= w.r;
+}
 
 export const WHEN = [
   { key: 'any', label: 'В любое время' },
@@ -30,6 +44,9 @@ const CUISINE_RU = {
   pizza: 'пицца', regional: 'местная', spanish: 'испанская', chinese: 'китайская', burger: 'бургеры',
   italian: 'итальянская', kebab: 'кебаб', asian: 'азиатская', chicken: 'курица', japanese: 'японская',
   sushi: 'суши', tapas: 'тапас', mediterranean: 'средиземноморская', coffee_shop: 'кофе', ice_cream: 'мороженое',
+  thai: 'тайская', ramen: 'рамен', greek: 'греческая', argentinian: 'аргентинская', barbecue: 'гриль', salad: 'салаты',
+  sandwich: 'сэндвичи', american: 'американская', beer: 'пиво', meat: 'мясо', buffet: 'шведский стол', buffet_libre: 'шведский стол',
+  carnes: 'мясо', pasta: 'паста',
 };
 
 export function matchesCuisine(place, key) {
@@ -55,10 +72,11 @@ export function matchesWhen(place, key, now = madridNow()) {
 }
 
 // → { shown: [...], unknownHours: число скрытых из‑за неизвестных часов }
-export function filterFood(places, { cuisine = 'all', when = 'any', now = madridNow() } = {}) {
+export function filterFood(places, { cuisine = 'all', when = 'any', where = 'all', now = madridNow() } = {}) {
   const shown = [];
   let unknownHours = 0;
   for (const p of places) {
+    if (!matchesWhere(p, where)) continue;
     if (!matchesCuisine(p, cuisine)) continue;
     const w = matchesWhen(p, when, now);
     if (w === null) { unknownHours++; continue; }
@@ -73,7 +91,7 @@ export function title(p) {
 
 export function subtitle(p) {
   const parts = [KIND_RU[p.kind] || p.kind];
-  const c = p.cuisine.map((x) => CUISINE_RU[x] || x.replace(/_/g, ' '));
+  const c = [...new Set(p.cuisine.map((x) => CUISINE_RU[x] || x.replace(/_/g, ' ')))];
   if (c.length) parts.push(c.join(', '));
   return parts.join(' · ');
 }
