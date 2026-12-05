@@ -568,6 +568,39 @@ function toggleBlockAt(p) {
   recompute({ keepView: true });
 }
 
+// --- дом: хранится только в этом телефоне -----------------------------------------
+// Пишем в localStorage и просим браузер не стирать данные сайта. Если браузер всё равно
+// ничего не сохраняет (встроенный браузер Telegram/Instagram, приватная вкладка) — предупреждаем.
+const IN_APP = /Telegram|Instagram|FBAN|FBAV|FB_IAB|Line\/|WhatsApp|MicroMessenger|; wv\)/i.test(navigator.userAgent);
+function storageWorks() {
+  try {
+    localStorage.setItem('kp.test', '1');
+    const ok = localStorage.getItem('kp.test') === '1';
+    localStorage.removeItem('kp.test');
+    return ok;
+  } catch {
+    return false;
+  }
+}
+function saveHome(home) {
+  try {
+    localStorage.setItem('kp.home', JSON.stringify(home));
+  } catch { /* проверим ниже */ }
+  navigator.storage?.persist?.().catch(() => {});
+  if (!storageWorks()) {
+    toast('Этот браузер не сохраняет данные сайта (приватный режим?). Дом забудется — откройте сайт в обычной вкладке Safari или Chrome.', 9000);
+  } else if (IN_APP) {
+    toast('Вы во встроенном браузере приложения — он может стирать данные. Откройте сайт в Safari/Chrome и добавьте на экран «Домой».', 9000);
+  }
+}
+function loadHome() {
+  try {
+    return JSON.parse(localStorage.getItem('kp.home') || 'null');
+  } catch {
+    return null;
+  }
+}
+
 // --- касание карты ----------------------------------------------------------------
 
 view.onClick((p) => {
@@ -577,7 +610,7 @@ view.onClick((p) => {
   if (state.armHome) {
     state.armHome = false;
     state.places.home = { lat: p[0], lon: p[1], label: 'Дом' };
-    localStorage.setItem('kp.home', JSON.stringify(state.places.home)); // только в этом телефоне
+    saveHome(state.places.home);
     drawPlaces();
     renderQuick();
     renderStartBtn();
@@ -1189,7 +1222,8 @@ function goNearest(group) {
       state.places = await (await fetch('data/places.json')).json();
       // В публичной версии дома в файле нет — его отмечают на телефоне.
       // Отмеченный на телефоне дом важнее файла.
-      state.places.home = JSON.parse(localStorage.getItem('kp.home') || 'null') || state.places.home || null;
+      state.places.home = loadHome() || state.places.home || null;
+      if (state.places.home) navigator.storage?.persist?.().catch(() => {});
       state.metro = await fetch('data/metro.json').then((r) => r.json()).catch(() => null);
       state.food = await fetch('data/food.json').then((r) => r.json()).catch(() => null);
       state.bus = await fetch('data/bus.json').then((r) => r.json()).catch(() => null);
