@@ -7,9 +7,9 @@ import { searchPlaces } from './geocode.js';
 import { buildSteps, progressOnRoute, nextStep, describe, fmtDistance } from './guidance.js';
 import { createAlerts } from './alerts.js';
 import { planLeave, onTheWay, hhmm } from './metro.js';
-import { CUISINES, WHEN, WHERE, filterFood, title, subtitle, hoursText } from './food.js';
+import { CUISINES, WHEN, WHERE, matchesWhere, filterFood, title, subtitle, hoursText } from './food.js';
 import { openState } from './hours.js';
-import { busDepartures, nextAfter, dayType, DAY_LABEL } from './bus.js';
+import { busDepartures, nextAfter, dayType, DAY_LABEL, legTrips } from './bus.js';
 import { createMapView, STYLE } from './mapview.js';
 import { setupOffline } from './offline.js';
 import { ghRoutes, ghAvailable } from './ghrouter.js';
@@ -298,6 +298,60 @@ function renderMetroBus(now, walkMin) {
   });
 }
 
+// --- Heron City: туда пешком почти час, поэтому советуем автобус 3B / 4 ----------------------
+const inHeron = (p) => !!p && matchesWhere({ lat: p[0], lon: p[1] }, 'heron');
+
+function renderHeronBus(el, now = madridNow()) {
+  const cfg = state.bus?.toHeron;
+  const stop = cfg && state.bus.stops.find((s) => s.id === cfg.stop);
+  if (!stop) { el.hidden = true; return; }
+  const w = walkingDistance(stop);
+  const walkMin = w && w.m <= 2500 ? Math.ceil(w.m / WALK_M_PER_MIN) : null;
+  const ready = new Date(now.getTime() + ((walkMin ?? 0) + BUS_BUFFER_MIN) * 60e3);
+  const out = legTrips(state.bus, cfg.out, ready, { hours: 12, override: busOverride }).slice(0, 3);
+  const rows = out.map((t) => {
+    const leave = new Date(t.dep.getTime() - ((walkMin ?? 0) + BUS_BUFFER_MIN) * 60e3);
+    const inMin = Math.round((leave - now) / 60e3);
+    const cls = inMin <= 0 ? 'now' : inMin <= 5 ? 'soon' : '';
+    const when = inMin <= 0 ? 'выходите сейчас' : inMin < 60 ? `через ${inMin} мин` : `через ${Math.floor(inMin / 60)} ч ${inMin % 60} мин`;
+    return `<li class="${cls}" data-t="${+t.dep}" data-line="${escapeHtml(t.line)}"><span class="tr">${hhmm(t.dep)}</span>` +
+      `<span class="lv"><b class="bus-line pb">${escapeHtml(t.line)}</b> ` +
+      (walkMin != null ? `выйти ${hhmm(leave)} → ` : '') +
+      `там ${hhmm(t.arr)}<small>${Math.round((t.arr - t.dep) / 60e3)} мин в автобусе</small></span>` +
+      `<span class="in">${when}</span></li>`;
+  }).join('');
+  // Обратно: от прибытия первого автобуса (или от сейчас) до конца этих суток.
+  const base = out[0]?.arr || now;
+  const dayEnd = new Date(base.getFullYear(), base.getMonth(), base.getDate() + (base.getHours() < 4 ? 0 : 1), 4);
+  const back = legTrips(state.bus, cfg.back, base, { hours: 24, override: busOverride }).filter((t) => t.dep < dayEnd);
+  const backText = back.length
+    ? (new Set(back.map((t) => t.line)).size === 1 ? `<b>${escapeHtml(back[0].line)}</b> в ` : '') +
+      back.slice(0, 4).map((t) => (new Set(back.map((x) => x.line)).size === 1 ? '' : `<b>${escapeHtml(t.line)}</b> `) + hhmm(t.dep)).join(', ') +
+      (back.length > 4 ? ` … <b>последний ${hhmm(back.at(-1).dep)}</b>` : ' — это последние') +
+      ` (дома ~${Math.round((back[0].arr - back[0].dep) / 60e3)} мин спустя${back.some((t) => t.est) ? ', время примерное' : ''})`
+    : 'сегодня автобусов обратно уже нет — только такси';
+  el.hidden = false;
+  el.innerHTML =
+    `<div class="metro-bus-head">🚌 В Heron City — на автобусе</div>` +
+    (rows ? `<ol class="metro-list">${rows}</ol>` : '<div class="metro-note">В ближайшие 12 часов автобусов туда нет.</div>') +
+    `<div class="metro-note">Остановка <b>${escapeHtml(stop.name)}</b> (${escapeHtml(stop.side)}` +
+    (walkMin != null ? `, ~${walkMin} мин пешком` : '') + `) → выйти на <b>${escapeHtml(cfg.alight.name)}</b>, у самого центра. ` +
+    `3B — по будням, 4 — по выходным.</div>` +
+    `<div class="metro-note">↩︎ Обратно с остановки <b>${escapeHtml(cfg.board.name)}</b>: ${backText}.</div>` +
+    `<div class="metro-note">${escapeHtml(cfg.note)}</div>`;
+  el.querySelectorAll('li[data-t]').forEach((li) => {
+    li.onclick = () => setDest({ lat: stop.lat, lon: stop.lon, label: `Остановка ${stop.name} (${li.dataset.line} в ${hhmm(new Date(+li.dataset.t))} → Heron City)` });
+  });
+}
+
+function renderDestBus() {
+  const el = $('dest-bus');
+  const to = state.dest && [state.dest.lat, state.dest.lon];
+  const from = startPoint();
+  if (!inHeron(to) || inHeron(from) || state.nav) { el.hidden = true; return; }
+  renderHeronBus(el);
+}
+
 // Откуда расписание и насколько оно свежее. Опоздания в реальном времени не учтены.
 function metroSourceNote() {
   const built = state.metro?.built ? new Date(state.metro.built) : null;
@@ -409,6 +463,7 @@ function renderRoutes() {
     ol.appendChild(li);
   });
   $('google-row').hidden = state.routes.length === 0;
+  renderDestBus();
   const eng = $('engine');
   eng.hidden = state.routes.length === 0;
   eng.textContent = state.engine === 'gh'
@@ -852,6 +907,8 @@ function renderFood() {
   const rows = shown
     .map((p) => ({ p, d: walkingDistance(p) }))
     .sort((a, b) => (a.d?.m ?? Infinity) - (b.d?.m ?? Infinity));
+  if (foodPrefs.where === 'heron' && !inHeron(startPoint())) renderHeronBus($('food-bus'), now);
+  else $('food-bus').hidden = true;
   const list = $('food-list');
   list.innerHTML = '';
   const markers = [];

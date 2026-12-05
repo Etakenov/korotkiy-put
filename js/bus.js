@@ -40,3 +40,26 @@ export function busDepartures(bus, from, { hours = 4, override = null } = {}) {
 export function nextAfter(bus, from, opts = {}) {
   return busDepartures(bus, from, { ...opts, hours: 36 })[0] || null;
 }
+
+// Поездки с известным временем прибытия: list — [{ line, days, dep:[], arr:[], est? }].
+// Рейсы, отправляющиеся в [from, from + hours]. → [{ line, dep: Date, arr: Date, est }]
+export function legTrips(bus, list, from, { hours = 6, override = null } = {}) {
+  const out = [];
+  const end = from.getTime() + hours * 3600e3;
+  const at = (day, hm) => {
+    const [h, m] = hm.split(':').map(Number);
+    return new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m);
+  };
+  for (let shift = -1; shift <= 1; shift++) {
+    const day = new Date(from.getFullYear(), from.getMonth(), from.getDate() + shift);
+    const type = shift === 0 && override ? override : dayType(bus, day);
+    for (const tr of list) {
+      if (!tr.days.includes(type)) continue;
+      tr.dep.forEach((hm, i) => {
+        const dep = at(day, hm);
+        if (dep >= from && dep.getTime() <= end) out.push({ line: tr.line, dep, arr: at(day, tr.arr[i]), est: !!tr.est });
+      });
+    }
+  }
+  return out.sort((a, b) => a.dep - b.dep);
+}
