@@ -2,6 +2,7 @@ import { madridNow } from './clock.js';
 import { Graph } from './graph.js';
 import { findRoutes, pickNearest } from './routing.js';
 import { remainingAlong, haversine } from './geo.js';
+import { createGpsFilter } from './gpsfilter.js';
 import { createBlocks, createHistory } from './blocks.js';
 import { searchPlaces } from './geocode.js';
 import { buildSteps, progressOnRoute, nextStep, describe, fmtDistance } from './guidance.js';
@@ -524,26 +525,36 @@ function setDest(place) {
 // --- GPS ---------------------------------------------------------------------
 
 let lastRoutedFrom = null;
+const gpsFilter = createGpsFilter();
+let offCount = 0;      // сколько хороших точек подряд мы вне маршрута
+let poorToastAt = 0;
 function onGps(pos) {
-  const prev = state.gps;
-  state.gps = [pos.coords.latitude, pos.coords.longitude];
-  // Направление: от GPS, а если его нет — по последнему сдвигу больше 3 м.
-  state.speed = pos.coords.speed ?? 0;
-  if (pos.coords.heading != null && !Number.isNaN(pos.coords.heading) && pos.coords.speed > 0.3) {
-    state.heading = pos.coords.heading;
-    state.headingAt = Date.now();
-  } else if (prev && haversine(prev, state.gps) > 3) {
-    state.heading = bearingDeg(prev, state.gps);
-    state.headingAt = Date.now();
-    if (state.speed == null || state.speed === 0) state.speed = 1; // двигаемся, хоть телефон и не сказал скорость
+  const c = pos.coords;
+  const r0 = gpsFilter({ lat: c.latitude, lon: c.longitude, accuracy: c.accuracy, heading: c.heading, speed: c.speed, t: pos.timestamp || Date.now() });
+  state.gpsAcc = r0.accuracy;
+  if (!r0.good) {
+    // Неточная точка (у стены, в магазине): маршрут и направление по ней не трогаем.
+    if (!state.gps) { state.gps = r0.pos; view.setMe(state.gps, headingNow()); }
+    if (state.nav && Date.now() - poorToastAt > 60000) {
+      poorToastAt = Date.now();
+      toast(`GPS неточный (±${Math.round(r0.accuracy)} м) — выйдите на открытое место, подсказки подождут`);
+    }
+    return;
   }
+  state.gps = r0.pos;
+  state.heading = r0.heading;
+  state.headingAt = r0.headingAt;
+  state.speed = r0.speed;
   if (state.follow) followMe(state.nav ? 17 : null);
   view.setMe(state.gps, headingNow());
   if (state.manualStart || !state.dest) return;
   const r = state.routes[state.selected];
   const off = r ? remainingAlong(r.coords, state.gps).dist : Infinity;
-  if (!r || (off > OFF_ROUTE_M && (!lastRoutedFrom || haversine(lastRoutedFrom, state.gps) > 15))) {
+  // Перестраиваем, только если вне маршрута две хорошие точки подряд (одна — может быть шум).
+  offCount = off > Math.max(OFF_ROUTE_M, r0.accuracy * 1.5) ? offCount + 1 : 0;
+  if (!r || (offCount >= 2 && (!lastRoutedFrom || haversine(lastRoutedFrom, state.gps) > 15))) {
     lastRoutedFrom = state.gps;
+    offCount = 0;
     recompute({ keepView: !!r });
     if (r && state.nav) toast('Перестроил маршрут');
   } else {
@@ -552,12 +563,6 @@ function onGps(pos) {
   }
 }
 
-function bearingDeg(a, b) {
-  const toR = Math.PI / 180;
-  const y = Math.sin((b[1] - a[1]) * toR) * Math.cos(b[0] * toR);
-  const x = Math.cos(a[0] * toR) * Math.sin(b[0] * toR) - Math.sin(a[0] * toR) * Math.cos(b[0] * toR) * Math.cos((b[1] - a[1]) * toR);
-  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
-}
 if ('geolocation' in navigator) {
   navigator.geolocation.watchPosition(onGps, () => {
     if (!state.manualStart) toast('GPS недоступен — маршруты строю от дома. Другой старт: кнопка «Старт».');
