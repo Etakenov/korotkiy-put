@@ -249,7 +249,7 @@ function renderMetro() {
     const w = onTheWay(state.metro, { dir: state.metroDir, now, walkMin });
     list.innerHTML = w
       ? `<li class="${w.spareMin >= METRO_BUFFER_MIN ? 'ok' : w.spareMin >= 1 ? 'soon' : 'now'}"><span class="tr">${hhmm(w.train)}</span>` +
-        `<span class="lv">успеваете</span><span class="in">запас ${w.spareMin} мин</span></li>` +
+        `<span class="lv">🚇 успеваете</span><span class="in">запас ${w.spareMin} мин</span></li>` +
         `<div class="metro-note">Дойдёте за ~${walkMin} мин</div>` + metroSourceNote()
       : '<li>Сегодня поездов больше нет</li>';
     return;
@@ -466,9 +466,18 @@ function setNav(on) {
 }
 $('btn-go').onclick = () => setNav(!state.nav);
 // Двинули карту пальцем — перестаём следовать, пока не нажмут ◎.
+let resumeFollow = null;
 view.onDragStart(() => {
   state.follow = false;
   $('btn-locate').classList.add('off');
+  // В навигации через 10 с без касаний карта сама возвращается к вам (и снова поворачивается).
+  clearTimeout(resumeFollow);
+  if (state.nav) resumeFollow = setTimeout(() => {
+    if (!state.nav || state.follow) return;
+    state.follow = true;
+    $('btn-locate').classList.remove('off');
+    followMe(17);
+  }, 10000);
 });
 
 function renderRoutes() {
@@ -798,6 +807,11 @@ $('pick-ok').onclick = () => {
 view.onClick((p) => {
   hideSuggest();
   if (!state.graph) return;
+  // Во время маршрута случайное касание не должно менять цель.
+  if (state.nav) {
+    toast('Идёт маршрут — касание карты цель не меняет. Новая цель: сначала «■ Стоп».');
+    return;
+  }
   if (state.blocking) return toggleBlockAt(p);
   if (state.armHome) {
     view.raw.easeTo({ center: [p[1], p[0]], duration: 300 }); // касание — подвинуть карту сюда

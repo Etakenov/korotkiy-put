@@ -20,7 +20,7 @@ export function smoothAngle(prev, next, k = 0.3) {
 
 // Какой курс показывать: на ходу — по GPS (он точнее), стоя или медленно — по компасу.
 export function pickHeading({ gpsHeading, gpsAt, speed, compass, now = Date.now() }) {
-  const gpsFresh = gpsHeading != null && gpsAt != null && now - gpsAt < 5000 && speed >= 1.0;
+  const gpsFresh = gpsHeading != null && gpsAt != null && now - gpsAt < 20000 && speed >= 0.6;
   if (gpsFresh) return gpsHeading;
   return compass ?? gpsHeading ?? null;
 }

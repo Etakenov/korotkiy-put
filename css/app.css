@@ -212,3 +212,7 @@ body.picking .sheet, body.picking #banner { display: none !important; }
 #btn-north.on small { color: #dbeafe; }
 .heron-bus { margin: 8px 0; padding: 8px 10px; border: none; border-radius: 12px; background: #eff6ff; }
 .heron-bus .metro-list li + li { border-top-color: #dbeafe; }
+
+/* В навигации панель метро — одна строка: поезд и запас. Остальное мешает карте. */
+body.navigating .metro-head, body.navigating .metro .metro-note, body.navigating #metro-bus, body.navigating #dest-bus { display: none !important; }
+body.navigating .metro { padding-top: 4px; padding-bottom: 4px; }
